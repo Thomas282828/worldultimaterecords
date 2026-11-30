@@ -81,7 +81,10 @@ const ICONS={
   slide:P('<path d="M3 4c9 1 10 7 5 10s-1 6 13 6"/><path d="M8 4c7 2 7 7 3 10"/><circle cx="17" cy="17" r="2"/>'),
   cube:P('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12L4 7.5M12 12v9"/>'),
   blob:P('<circle cx="10" cy="11" r="6"/><circle cx="18.5" cy="17.5" r="2.5"/><circle cx="5" cy="19.5" r="1.5"/>'),
-  car:P('<path d="M3 15l2-5h14l2 5v3H3z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/><path d="M6.5 10l1.5-3.5h8L17.5 10"/>')
+  car:P('<path d="M3 15l2-5h14l2 5v3H3z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/><path d="M6.5 10l1.5-3.5h8L17.5 10"/>'),
+  tetro:P('<path d="M4 4h5v5H4zM9 4h5v5H9zM9 9h5v5H9zM4 15h5v5H4zM9 15h5v5H9zM14 15h5v5h-5zM14 10h5v5h-5z"/>'),
+  mine:P('<circle cx="12" cy="13" r="6"/><path d="M12 3v3M12 20v1M3 13h3M18 13h3M5.6 6.6l2 2M16.4 17.4l1.5 1.5M18.4 6.6l-2 2M7.6 17.4l-1.5 1.5"/><circle cx="10" cy="11" r="1"/>'),
+  hand:P('<rect x="2" y="7" width="9" height="13" rx="2" transform="rotate(-12 6.5 13.5)"/><rect x="8" y="5" width="9" height="13" rx="2"/><rect x="13.5" y="6" width="9" height="13" rx="2" transform="rotate(12 18 12.5)"/>')
 };
 const PLAY='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 
@@ -180,7 +183,11 @@ const BASE=[
   {id:"n-slide",batch:2,kind:"web",mode:"web",better:"high",icon:"slide",name:"Toboggan fou",desc:"Dévale un toboggan géant contre 7 adversaires. Prends les turbos, pousse les autres dehors et ne t'envole pas dans les virages.",fmt:v=>v+" points",gap:d=>Math.round(d)},
   {id:"n-blocks",batch:2,kind:"web",mode:"web",better:"high",icon:"cube",name:"Parkour de blocs",desc:"Saute de bloc en bloc dans la bonne direction. Les blocs s'effondrent de plus en plus vite et chaque gemme vaut 5 points.",fmt:v=>v+" points",gap:d=>Math.round(d)},
   {id:"n-arena",batch:2,kind:"web",mode:"web",better:"high",icon:"blob",name:"Arène néon",desc:"Mange les points et les boules plus petites, fuis les plus grosses. Deviens la plus grosse boule de l'arène en 90 secondes.",fmt:v=>v+" de masse",gap:d=>Math.round(d)},
-  {id:"n-drift",batch:2,kind:"web",mode:"web",better:"high",icon:"car",name:"Drift néon",desc:"Fais glisser ta voiture dans les virages pour enchaîner les drifts et multiplier tes points. Ramasse les pièces pendant 60 secondes.",fmt:v=>v+" points",gap:d=>Math.round(d)}
+  {id:"n-drift",batch:2,kind:"web",mode:"web",better:"high",icon:"car",name:"Drift néon",desc:"Fais glisser ta voiture dans les virages pour enchaîner les drifts et multiplier tes points. Ramasse les pièces pendant 60 secondes.",fmt:v=>v+" points",gap:d=>Math.round(d)},
+  // ---- lot 3 : blocs qui tombent, cartes contre des bots, déminage ----
+  {id:"n-lines",batch:3,kind:"web",mode:"web",better:"high",icon:"tetro",name:"Lignes néon",desc:"Des pièces de 4 blocs tombent : tourne-les et place-les pour remplir des lignes entières, qui disparaissent. Ça accélère tous les 10 lignes. La partie s'arrête quand la pile touche le haut.",fmt:v=>v+" points",gap:d=>Math.round(d)},
+  {id:"n-cards",batch:3,kind:"web",mode:"web",better:"high",icon:"hand",name:"Vide-main",desc:"Jeu de cartes contre 3 bots : pose une carte de la même couleur ou du même symbole, et sois le premier à vider ta main. Chaque manche gagnée rapporte les cartes restées chez les bots. La partie s'arrête dès qu'un bot gagne une manche. Tu peux aussi inviter un ami par son pseudo.",fmt:v=>v+" points",gap:d=>Math.round(d)},
+  {id:"n-mines",batch:3,kind:"web",mode:"web",better:"low",icon:"mine",name:"Déminage néon",desc:"Découvre toutes les cases sans mine d'une grille 9×9 qui en cache 10. Chaque chiffre indique combien de mines touchent la case. Le plus rapide gagne.",fmt:v=>fr(v,2)+" s",gap:d=>fr(d,2)+" s"}
 ];
 function decorate(c){
   if(c.mode==="count"){c.better="high";c.fmt=c.fmt||(v=>Number(v).toLocaleString(LOCALE())+" "+(c.unit||""))}
@@ -289,6 +296,7 @@ const DB={
     setPill("on","Classement en ligne",isAdmin?"Connecté en tant qu'administrateur.":"Ton pseudo est réservé pour toi. Tes scores apparaissent dans les classements de tous les joueurs.");
     trackVisit();
     await this.refresh();
+    duelInit();
   },
   local(){
     live=false; myId="local"; $("setupNote").hidden=!!(CFG.supabaseUrl&&CFG.supabaseAnonKey);
@@ -618,8 +626,8 @@ function card(c){
 /* ================= portail de jeux ================= */
 const PCATS=[["all","Tous"],["new","Nouveautés"],["course","Course"],["arcade","Arcade"],["io",".io"],["reflexion","Réflexion"],["reflexes","Réflexes"],["camera","Caméra"]];
 const PCAT_OF={};
-[["course","n-moto n-slide n-drift runner tightrope"],["arcade","n-flappy n-breakout n-snake n-dodge n-juggle n-blocks tower mole stars"],["io","n-arena"],
- ["reflexion","memory mental n-guess n-chain n-clock n-sum10 odd digits higher truefalse pairs maze slide faces estimate shade pitch"],
+[["course","n-moto n-slide n-drift runner tightrope"],["arcade","n-lines n-flappy n-breakout n-snake n-dodge n-juggle n-blocks tower mole stars"],["io","n-arena"],
+ ["reflexion","n-cards n-mines memory mental n-guess n-chain n-clock n-sum10 odd digits higher truefalse pairs maze slide faces estimate shade pitch"],
  ["reflexes","reaction clicks aim chrono alternate typing alphabet stroop n-zone steady steadyclick circle rhythm duration angle seq25"]]
  .forEach(([k,ids])=>ids.split(" ").forEach(id=>PCAT_OF[id]=k));
 const pCatOf=c=>c.kind!=="web"?"camera":PCAT_OF[c.id]||"reflexes";
@@ -2803,7 +2811,10 @@ const GAMES={
   "n-slide"(c){intro(c,"Démarrer",()=>runSlide(c))},
   "n-blocks"(c){intro(c,"Démarrer",()=>runBlocks(c))},
   "n-arena"(c){intro(c,"Démarrer",()=>runArena(c))},
-  "n-drift"(c){intro(c,"Démarrer",()=>runDrift(c))}
+  "n-drift"(c){intro(c,"Démarrer",()=>runDrift(c))},
+  "n-lines"(c){intro(c,"Démarrer",()=>runLines(c))},
+  "n-cards"(c){intro(c,"Jouer contre les bots",()=>runCards(c));addDuelButton(c)},
+  "n-mines"(c){intro(c,"Commencer",()=>runMines(c))}
 };
 /* ================= lot 2 : 5 grands jeux originaux (moto, toboggan, blocs, arène, drift) ================= */
 // boutons à maintenir (tactile) + touches du clavier → keys[k]=1 tant que c'est appuyé
@@ -3304,6 +3315,332 @@ function runDrift(c){
   });
 }
 
+/* ================= lot 3 : Lignes néon, Vide-main (cartes), Déminage néon ================= */
+/* ---------- Lignes néon : pièces de 4 blocs qui tombent ---------- */
+function runLines(c){
+  clearGame(); stage.classList.add("top");
+  const COLS=10,ROWS=20,CS=24,BW=COLS*CS,SIDE=110,W=BW+SIDE,H=ROWS*CS,best=bestOf(c);
+  const SH={I:[[0,1],[1,1],[2,1],[3,1]],O:[[0,0],[1,0],[0,1],[1,1]],T:[[1,0],[0,1],[1,1],[2,1]],S:[[1,0],[2,0],[0,1],[1,1]],Z:[[0,0],[1,0],[1,1],[2,1]],J:[[0,0],[0,1],[1,1],[2,1]],L:[[2,0],[0,1],[1,1],[2,1]]};
+  const SZ={I:4,O:2,T:3,S:3,Z:3,J:3,L:3};
+  const COL={I:"#5fd0ff",O:"#ffc94a",T:"#b04cff",S:"#5ee6a8",Z:"#ff6b8a",J:"#4f7dff",L:"#ff9f43"};
+  stage.innerHTML=`<div class="lhud"><div><small>Points</small><b class="num" id="lp">0</b></div><div><small>Lignes</small><b class="num" id="ll">0</b></div><div><small>Niveau</small><b class="num" id="lv">1</b></div></div>
+    ${gameCanvas(W,H,"max-height:54vh")}
+    <div class="tpad"><button type="button" data-a="l" aria-label="Gauche">◀</button><button type="button" data-a="rot" aria-label="Tourner">⟳</button><button type="button" data-a="r" aria-label="Droite">▶</button><button type="button" data-a="d" aria-label="Descendre plus vite">▼</button><button type="button" data-a="drop" aria-label="Lâcher d'un coup">⤓</button></div>
+    <p class="msg">◀ ▶ : déplacer · ⟳ ou flèche du haut : tourner · ▼ : descendre plus vite · ⤓ ou Espace : lâcher d'un coup. Sur l'écran : glisse pour déplacer, touche pour tourner.</p>`;
+  const cv=$("cv"),g=cv.getContext("2d"),parts=makeParts(),pops=[];
+  const grid=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  let bag=[],next=null,cur=null,score=0,lines=0,level=1,fall=0,lockT=0,lockMoves=0,over=false,started=false,flash=[];
+  const take=()=>{if(!bag.length){bag="IOTSZJL".split("");for(let i=bag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]]}}return bag.pop()};
+  const fits=(cells,x,y)=>cells.every(([cx,cy])=>{const X=x+cx,Y=y+cy;return X>=0&&X<COLS&&Y<ROWS&&(Y<0||!grid[Y][X])});
+  const hud=()=>{$("lp").textContent=score;$("ll").textContent=lines;$("lv").textContent=level};
+  const end=()=>{if(over)return;over=true;stage.classList.add("flash");if(ac())tone(160,.4,null,"sawtooth",.1);later(()=>finish(c,score,lines+" lignes"),900)};
+  const spawn=()=>{const k=next||take();next=take();cur={k,cells:SH[k].map(p=>p.slice()),x:k==="O"?4:3,y:k==="I"?-1:0};lockT=0;lockMoves=0;fall=0;if(!fits(cur.cells,cur.x,cur.y))end()};
+  const move=(dx,dy)=>{if(!cur||over||!started)return false;if(fits(cur.cells,cur.x+dx,cur.y+dy)){cur.x+=dx;cur.y+=dy;if(dx&&lockMoves<15){lockT=0;lockMoves++}return true}return false};
+  const rotate=()=>{if(!cur||over||!started||cur.k==="O")return;const n=SZ[cur.k],rc=cur.cells.map(([x,y])=>[n-1-y,x]);
+    for(const [kx,ky] of [[0,0],[-1,0],[1,0],[0,-1],[-2,0],[2,0],[-1,-1],[1,-1]])if(fits(rc,cur.x+kx,cur.y+ky)){cur.cells=rc;cur.x+=kx;cur.y+=ky;if(lockMoves<15){lockT=0;lockMoves++}if(ac())tone(660,.03,null,"triangle",.05);return}};
+  const ghostY=()=>{let y=cur.y;while(fits(cur.cells,cur.x,y+1))y++;return y};
+  const lock=()=>{let top=false;for(const [cx,cy] of cur.cells){const X=cur.x+cx,Y=cur.y+cy;if(Y<0){top=true;continue}grid[Y][X]=COL[cur.k]}
+    if(top){end();return}
+    const full=[];for(let y=0;y<ROWS;y++)if(grid[y].every(v=>v))full.push(y);
+    if(full.length){for(const y of full){for(let x=0;x<COLS;x++)parts.burst(x*CS+CS/2,y*CS+CS/2,3,170,grid[y][x],.55,3);flash.push({y,t:.3})}
+      for(const y of full){grid.splice(y,1);grid.unshift(Array(COLS).fill(0))}
+      score+=[0,100,300,500,800][full.length]*level;lines+=full.length;
+      if(full.length>1)popText(pops,["","","Double !","Triple !","4 LIGNES !"][full.length],BW/2,H/2,full.length===4?"#ffc94a":"#5fd0ff");
+      const nl=1+Math.floor(lines/10);if(nl>level){level=nl;popText(pops,"Niveau supérieur !",BW/2,H/2+30,"#5ee6a8")}
+      if(ac())tone(520+full.length*120,.12,null,"square",.08)}
+    else if(ac())tone(220,.04,null,"triangle",.06);
+    hud();spawn()};
+  const soft=()=>{if(move(0,1)){score+=1;fall=0;hud()}};
+  const hard=()=>{if(!cur||over||!started)return;const y=ghostY();score+=2*(y-cur.y);cur.y=y;lock()};
+  const cell=(x,y,col,a)=>{g.globalAlpha=a==null?1:a;g.fillStyle=col;g.fillRect(x+1,y+1,CS-2,CS-2);g.fillStyle="rgba(255,255,255,.28)";g.fillRect(x+1,y+1,CS-2,4);g.fillStyle="rgba(0,0,0,.25)";g.fillRect(x+1,y+CS-5,CS-2,4);g.globalAlpha=1};
+  gameLoop(dt=>{
+    if(started&&!over&&cur){fall+=dt;const iv=Math.max(.06,.8*Math.pow(.83,level-1));
+      if(fall>=iv){fall=0;move(0,1)}
+      if(!fits(cur.cells,cur.x,cur.y+1)){lockT+=dt;if(lockT>.5)lock()}else lockT=0}
+    g.clearRect(0,0,W,H);g.fillStyle="rgba(12,5,32,.9)";g.fillRect(0,0,BW,H);
+    g.strokeStyle="rgba(176,76,255,.10)";g.lineWidth=1;g.beginPath();for(let x=1;x<COLS;x++){g.moveTo(x*CS+.5,0);g.lineTo(x*CS+.5,H)}for(let y=1;y<ROWS;y++){g.moveTo(0,y*CS+.5);g.lineTo(BW,y*CS+.5)}g.stroke();
+    for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)if(grid[y][x])cell(x*CS,y*CS,grid[y][x]);
+    for(let i=flash.length-1;i>=0;i--){const f=flash[i];f.t-=dt;if(f.t<=0){flash.splice(i,1);continue}g.fillStyle=`rgba(255,255,255,${f.t*2})`;g.fillRect(0,f.y*CS,BW,CS)}
+    if(cur&&!over){const gy=ghostY();g.strokeStyle=COL[cur.k];g.globalAlpha=.45;g.lineWidth=2;for(const [cx,cy] of cur.cells)if(gy+cy>=0)g.strokeRect((cur.x+cx)*CS+2,(gy+cy)*CS+2,CS-4,CS-4);g.globalAlpha=1;
+      g.shadowColor=COL[cur.k];g.shadowBlur=12;for(const [cx,cy] of cur.cells)if(cur.y+cy>=0)cell((cur.x+cx)*CS,(cur.y+cy)*CS,COL[cur.k]);g.shadowBlur=0}
+    g.strokeStyle="#b04cff";g.lineWidth=2;g.strokeRect(1,1,BW-2,H-2);
+    g.fillStyle="rgba(12,5,32,.7)";g.fillRect(BW+6,0,SIDE-6,H);
+    g.fillStyle="rgba(255,255,255,.7)";g.font="700 12px Chakra Petch, sans-serif";g.textAlign="center";g.fillText(TT("Suivante"),BW+SIDE/2+3,22);
+    if(next){const s=SH[next],n=SZ[next],k=.8,cs=CS*k,ox=BW+3+SIDE/2-n*cs/2,oy=40+(next==="I"?-cs/2:0);for(const [x,y] of s){g.fillStyle=COL[next];g.fillRect(ox+x*cs+1,oy+y*cs+1,cs-2,cs-2)}}
+    if(best!=null){g.fillStyle="rgba(255,255,255,.55)";g.font="700 12px Chakra Petch, sans-serif";g.fillText(TT("Record :"),BW+SIDE/2+3,H-34);g.fillStyle="#ffc94a";g.fillText(String(best),BW+SIDE/2+3,H-16)}
+    parts.draw(g,dt);drawPops(g,pops,dt);
+  });
+  // clavier
+  const kd=e=>{const k=e.code;
+    if(k==="ArrowLeft"||k==="KeyA"||k==="KeyQ"){e.preventDefault();move(-1,0)}
+    else if(k==="ArrowRight"||k==="KeyD"){e.preventDefault();move(1,0)}
+    else if(k==="ArrowDown"||k==="KeyS"){e.preventDefault();soft()}
+    else if(k==="ArrowUp"||k==="KeyW"||k==="KeyZ"||k==="KeyX"){e.preventDefault();if(!e.repeat)rotate()}
+    else if(k==="Space"){e.preventDefault();if(!e.repeat)hard()}};
+  document.addEventListener("keydown",kd);cleanup.push(()=>document.removeEventListener("keydown",kd));
+  // boutons tactiles (maintenir ◀ ▶ ▼ pour répéter)
+  const ACT={l:()=>move(-1,0),r:()=>move(1,0),d:soft,rot:rotate,drop:hard};
+  stage.querySelectorAll(".tpad [data-a]").forEach(b=>{let t1,t2;const stop=()=>{clearTimeout(t1);clearInterval(t2);b.classList.remove("on")};cleanup.push(stop);
+    b.addEventListener("pointerdown",e=>{e.preventDefault();const a=b.dataset.a;b.classList.add("on");ACT[a]();if(a==="l"||a==="r"||a==="d"){t1=setTimeout(()=>{t2=setInterval(ACT[a],a==="d"?40:60)},170)}});
+    ["pointerup","pointercancel","pointerleave"].forEach(ev=>b.addEventListener(ev,stop))});
+  // gestes sur la grille : glisser = déplacer, toucher = tourner, glisser vite vers le bas = lâcher
+  let sx=0,sy=0,lx=0,ly=0,st0=0,dragged=false;
+  cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}const p=cvPoint(cv,e);sx=lx=p.x;sy=ly=p.y;st0=performance.now();dragged=false};
+  cv.onpointermove=e=>{if(!e.buttons&&e.pointerType==="mouse")return;if(!st0)return;const p=cvPoint(cv,e);
+    while(p.x-lx>CS*.9){move(1,0);lx+=CS*.9;dragged=true}while(lx-p.x>CS*.9){move(-1,0);lx-=CS*.9;dragged=true}
+    while(p.y-ly>CS*1.1&&performance.now()-st0>220){soft();ly+=CS*1.1;dragged=true}};
+  cv.onpointerup=e=>{if(!st0)return;const p=cvPoint(cv,e),dt=performance.now()-st0;st0=0;
+    if(!dragged&&Math.hypot(p.x-sx,p.y-sy)<12)rotate();else if(p.y-sy>90&&dt<260)hard()};
+  next=take();
+  countdown(()=>{started=true;spawn()});
+}
+
+/* ---------- Déminage néon : 9×9, 10 mines ---------- */
+function runMines(c){
+  clearGame(); stage.classList.add("top");
+  const N=9,M=10;let mines=null,open=new Set(),flags=new Set(),start=0,iv=null,over=false,flagMode=false,boom=-1;
+  stage.innerHTML=`<div class="mega num" id="tm" style="font-size:34px">${fr(0,2)} s</div>
+    <div class="mhud"><span class="num"><span aria-hidden="true">⚑</span> <b id="mf">${M}</b></span><button type="button" class="btn" id="mfm" aria-pressed="false"><span aria-hidden="true">⚑</span> <span>Mode drapeau</span></button></div>
+    <div class="minegrid notr" id="mg" style="--n:${N}"></div><div id="mEnd"></div>
+    <p class="msg">Touche une case pour la découvrir. Pose un drapeau sur les mines avec un clic droit, un appui long ou le mode drapeau. Touche un chiffre déjà entouré de ses drapeaux pour ouvrir les cases autour.</p>`;
+  const nb=i=>{const x=i%N,y=(i/N)|0,o=[];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<N&&Y<N)o.push(Y*N+X)}return o};
+  const cnt=i=>nb(i).filter(j=>mines&&mines.has(j)).length;
+  const render=()=>{$("mg").innerHTML=Array.from({length:N*N},(_,i)=>{
+      if(open.has(i)){const n=cnt(i);return `<button type="button" class="mc op n${n}" data-i="${i}">${n||""}</button>`}
+      if(over&&mines&&mines.has(i))return `<button type="button" class="mc mine ${i===boom?"boom":""}" data-i="${i}">✹</button>`;
+      return `<button type="button" class="mc ${flags.has(i)?"fl":""}" data-i="${i}">${flags.has(i)?"⚑":""}</button>`}).join("");
+    $("mf").textContent=M-flags.size};
+  const tick=()=>{$("tm").textContent=fr((performance.now()-start)/1000,2)+" s"};
+  const win=()=>{over=true;clearInterval(iv);const t=(performance.now()-start)/1000;$("tm").textContent=fr(t,2)+" s";render();if(ac())tone(880,.25,null,"triangle",.1);later(()=>finish(c,Math.round(t*100)/100),700)};
+  const lose=i=>{over=true;boom=i;clearInterval(iv);render();stage.classList.add("flash");if(ac())tone(110,.5,null,"sawtooth",.12);
+    $("mEnd").innerHTML=`<p class="msg bad">Boum ! Tu as touché une mine.</p><button type="button" class="btn solid" id="mAgain">Réessayer</button>`;
+    $("mAgain").onclick=()=>{if(practice)introSkip=true;GAMES[c.id](c)}};
+  const reveal=i=>{if(over||flags.has(i)||open.has(i))return;
+    if(!mines){const ban=new Set([i,...nb(i)]);mines=new Set();while(mines.size<M){const j=Math.floor(Math.random()*N*N);if(!ban.has(j))mines.add(j)}
+      start=performance.now();iv=setInterval(tick,30);cleanup.push(()=>clearInterval(iv))}
+    if(mines.has(i)){lose(i);return}
+    const stack=[i];while(stack.length){const j=stack.pop();if(open.has(j)||flags.has(j))continue;open.add(j);if(cnt(j)===0)nb(j).forEach(k=>{if(!open.has(k)&&!mines.has(k))stack.push(k)})}
+    if(ac())tone(600,.03,null,"triangle",.05);
+    if(open.size===N*N-M)win();else render()};
+  const chord=i=>{if(!open.has(i))return;const n=cnt(i);if(!n)return;const around=nb(i);if(around.filter(j=>flags.has(j)).length!==n)return;
+    for(const j of around){if(over)return;if(!flags.has(j)&&!open.has(j))reveal(j)}};
+  const toggle=i=>{if(over||open.has(i))return;if(flags.has(i))flags.delete(i);else flags.add(i);if(ac())tone(440,.03,null,"square",.05);render()};
+  const mg=$("mg");let lp=null,lpDone=false;
+  mg.oncontextmenu=e=>e.preventDefault();
+  mg.onpointerdown=e=>{const b=e.target.closest("[data-i]");if(!b||over)return;e.preventDefault();const i=+b.dataset.i;
+    if(e.button===2){toggle(i);lpDone=true;return}
+    lpDone=false;clearTimeout(lp);lp=setTimeout(()=>{lpDone=true;toggle(i);if(navigator.vibrate)try{navigator.vibrate(25)}catch(_){}},420)};
+  mg.onpointerup=e=>{clearTimeout(lp);if(lpDone||over){lpDone=false;return}const b=e.target.closest("[data-i]");if(!b)return;const i=+b.dataset.i;
+    if(open.has(i))chord(i);else if(flagMode)toggle(i);else reveal(i)};
+  mg.onpointerleave=()=>clearTimeout(lp);
+  cleanup.push(()=>clearTimeout(lp));
+  $("mfm").onclick=()=>{flagMode=!flagMode;$("mfm").classList.toggle("solid",flagMode);$("mfm").setAttribute("aria-pressed",String(flagMode))};
+  render();
+}
+
+/* ---------- Vide-main : jeu de cartes (moteur commun bots + partie entre amis) ---------- */
+const VM_COLS=["v","c","r","j"],VM_HEX={v:"#b04cff",c:"#22c3f0",r:"#ff4f8b",j:"#f5b400"},VM_NAMES={v:"Violet",c:"Cyan",r:"Rose",j:"Jaune"};
+const vmShuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const vmWild=k=>k==="W"||k==="X";
+const vmVal=k=>k==="X"?25:k==="W"?20:/\d/.test(k[1])?+k[1]:10;
+const vmTop=st=>st.pile[st.pile.length-1];
+const vmSym=k=>k==="W"?"★":k==="X"?"★+1":({S:"⦸",R:"⇄",P:"+2"})[k[1]]||k[1];
+function vmDeck(){const d=[];for(const c of VM_COLS){for(let k=0;k<2;k++)for(let n=1;n<=9;n++)d.push(c+n);d.push(c+"S",c+"R",c+"P")}d.push("W","W","W","W","X","X");return vmShuffle(d)}
+function vmDeal(names,first){const deck=vmDeck(),st={p:names.map(n=>({n:String(n).slice(0,24),h:[]})),deck,pile:[],color:"",dir:1,turn:first||0,drew:false,win:-1,mv:0};
+  for(let r=0;r<7;r++)for(const p of st.p)p.h.push(deck.pop());
+  let top=null;while(!top){const k=deck.pop();if(!vmWild(k)&&/\d/.test(k[1]))top=k;else deck.unshift(k)}
+  st.pile.push(top);st.color=top[0];return st}
+function vmCan(st,k){if(vmWild(k))return true;const t=vmTop(st);return k[0]===st.color||(!vmWild(t)&&k.slice(1)===t.slice(1))}
+const vmNext=(st,from,steps)=>{const n=st.p.length;return ((from+st.dir*(steps||1))%n+n)%n};
+function vmDraw1(st,i){if(!st.deck.length&&st.pile.length>1){const top=st.pile.pop();st.deck=vmShuffle(st.pile);st.pile=[top]}if(st.deck.length)st.p[i].h.push(st.deck.pop())}
+function vmPlay(st,i,j,col){const k=st.p[i].h.splice(j,1)[0];st.pile.push(k);st.color=vmWild(k)?(VM_COLS.includes(col)?col:"v"):k[0];st.drew=false;st.mv++;st.last=i+":"+k;
+  if(!st.p[i].h.length){st.win=i;return st}
+  const t=k.slice(1),n=st.p.length;
+  if(k==="X"){for(let o=0;o<n;o++)if(o!==i)vmDraw1(st,o);st.turn=vmNext(st,i)}
+  else if(t==="S")st.turn=vmNext(st,i,2);
+  else if(t==="R"){st.dir*=-1;st.turn=n===2?i:vmNext(st,i)}
+  else if(t==="P"){const v=vmNext(st,i);vmDraw1(st,v);vmDraw1(st,v);st.turn=vmNext(st,i,2)}
+  else st.turn=vmNext(st,i);
+  return st}
+function vmDrawTurn(st,i){vmDraw1(st,i);st.mv++;st.last=i+":D";const h=st.p[i].h,k=h[h.length-1];if(k&&vmCan(st,k))st.drew=true;else{st.drew=false;st.turn=vmNext(st,i)}return st}
+function vmPass(st,i){st.drew=false;st.mv++;st.last=i+":-";st.turn=vmNext(st,i);return st}
+function vmBot(st,i){const h=st.p[i].h;let opts=h.map((k,j)=>[k,j]).filter(([k])=>vmCan(st,k));
+  if(st.drew)opts=opts.filter(o=>o[1]===h.length-1);
+  if(!opts.length)return st.drew?vmPass(st,i):vmDrawTurn(st,i);
+  const danger=st.p[vmNext(st,i)].h.length<=2;
+  const sc=([k])=>{const t=k.slice(1);let s;if(vmWild(k))s=danger?6:(h.length<=2?5:-4);else if(t==="P")s=danger?9:2;else if(t==="S"||t==="R")s=danger?8:1.5;else s=3+(+t)/10;if(!vmWild(k)&&k[0]===st.color)s+=.5;return s+Math.random()*.4};
+  opts.sort((a,b)=>sc(b)-sc(a));const [k,j]=opts[0];let col="";
+  if(vmWild(k)){const n={};h.forEach((x,y)=>{if(y!==j&&!vmWild(x))n[x[0]]=(n[x[0]]||0)+1});col=Object.keys(n).sort((a,b)=>n[b]-n[a])[0]||VM_COLS[Math.floor(Math.random()*4)]}
+  return vmPlay(st,i,j,col)}
+function vmCard(k,attrs,cls){const w=vmWild(k);return `<button type="button" class="vmc ${w?"wild":""} ${cls||""}" style="--cc:${w?"#2a1f3d":VM_HEX[k[0]]}" ${attrs||""}><span>${vmSym(k)}</span></button>`}
+function vmView(st,me,o){
+  const n=st.p.length,my=st.p[me],myTurn=st.turn===me&&st.win<0&&!o.busy,opp=[];for(let s=1;s<n;s++)opp.push((me+s)%n);
+  const can=new Set();if(myTurn)my.h.forEach((k,j)=>{if(vmCan(st,k)&&(!st.drew||j===my.h.length-1))can.add(j)});
+  return `<div class="vmtable">
+    <div class="vmopp">${opp.map(i=>`<div class="vmo ${st.turn===i&&st.win<0?"turn":""}"><b class="notr">${esc(st.p[i].n)}</b><div class="vmbacks">${Array.from({length:Math.min(st.p[i].h.length,9)},()=>`<span class="vmc back"></span>`).join("")}</div><small class="num">${st.p[i].h.length}</small></div>`).join("")}</div>
+    <div class="vmmid"><button type="button" class="vmc back deck ${myTurn&&!st.drew?"can":""}" id="vmDraw" aria-label="Piocher une carte"></button>
+      <div class="vmpile notr">${vmCard(vmTop(st),"disabled tabindex=\"-1\"","top")}</div>
+      <div class="vmcol" style="--cc:${VM_HEX[st.color]}" title="${esc(VM_NAMES[st.color])}"><span class="dot"></span><span class="dir" aria-hidden="true">${st.dir>0?"↻":"↺"}</span></div></div>
+    <p class="msg vmmsg">${o.msg||""}</p>
+    <div class="vmhand notr ${myTurn?"myturn":""}">${my.h.map((k,j)=>vmCard(k,`data-j="${j}" ${can.has(j)?"":"disabled"}`,can.has(j)?"can":"")).join("")}</div>
+    <div class="row">${myTurn&&st.drew?`<button type="button" class="btn" id="vmPass">Garder la carte et passer</button>`:""}${o.extra||""}</div></div>`;
+}
+function vmPickColor(cb){const box=document.createElement("div");box.className="vmpick";
+  box.innerHTML=`<p>Choisis la nouvelle couleur</p><div class="row">${VM_COLS.map(k=>`<button type="button" data-k="${k}" style="--cc:${VM_HEX[k]}" aria-label="${VM_NAMES[k]}"></button>`).join("")}</div>`;
+  stage.appendChild(box);box.onclick=e=>{const b=e.target.closest("[data-k]");if(!b)return;box.remove();cb(b.dataset.k)}}
+function vmBind(st,me,act){
+  const h=stage.querySelector(".vmhand");if(h)h.onclick=e=>{const b=e.target.closest("[data-j]");if(!b||b.disabled)return;const j=+b.dataset.j;
+    if(vmWild(st.p[me].h[j]))vmPickColor(col=>act("play",j,col));else act("play",j)};
+  const d=$("vmDraw");if(d)d.onclick=()=>{if(st.turn===me&&!st.drew&&st.win<0)act("draw")};
+  const p=$("vmPass");if(p)p.onclick=()=>act("pass")}
+const vmSound=k=>{if(!ac())return;if(k==="D")tone(300,.05,null,"triangle",.06);else if(vmWild(k))tone(990,.12,null,"triangle",.09);else if(/\d/.test(k[1]))tone(560,.04,null,"square",.05);else tone(780,.08,null,"square",.07)};
+const vmTurnMsg=(st,me)=>st.turn===me?`<span>À toi de jouer !</span>`:`<b class="notr">${esc(st.p[st.turn].n)}</b> <span>joue…</span>`;
+
+function runCards(c){
+  clearGame(); stage.classList.add("top");
+  const BOTS=["Bot Néo","Bot Lila","Bot Zed"];let total=0,round=0,st=null;
+  stage.innerHTML=`<div id="vmHud"></div><div id="vmRoot"></div>`;
+  const hud=()=>{$("vmHud").innerHTML=`<div class="lhud"><div><small>Points</small><b class="num">${total}</b></div><div><small>Manche</small><b class="num">${round}</b></div></div>`};
+  const draw=()=>{hud();$("vmRoot").innerHTML=vmView(st,0,{msg:st.win<0?vmTurnMsg(st,0):""});vmBind(st,0,act)};
+  const act=(t,j,col)=>{if(st.turn!==0||st.win>=0)return;
+    if(t==="play"){const k=st.p[0].h[j];vmPlay(st,0,j,col);vmSound(k)}else if(t==="draw"){vmDrawTurn(st,0);vmSound("D")}else vmPass(st,0);
+    draw();step()};
+  const step=()=>{if(st.win>=0){later(endRound,500);return}
+    if(st.turn!==0)later(()=>{const before=st.pile.length;vmBot(st,st.turn);if(st.pile.length>before)vmSound(vmTop(st));draw();step()},650+Math.random()*450)};
+  const endRound=()=>{
+    if(st.win===0){const pts=st.p.slice(1).reduce((s,p)=>s+p.h.reduce((a,k)=>a+vmVal(k),0),0);total+=pts;hud();
+      if(ac())tone(1046,.3,null,"triangle",.12);confetti(["#ffc94a","#5fd0ff","#b04cff"]);
+      $("vmRoot").innerHTML=`<div class="result"><span class="gbadge">Manche gagnée !</span><div class="mega num gold">+${pts}</div><p class="msg">Les cartes restées chez les bots te rapportent des points.</p><button type="button" class="btn solid" id="vmNext">Manche suivante</button></div>`;
+      $("vmNext").onclick=newRound;$("vmNext").focus()}
+    else{$("vmRoot").innerHTML=`<div class="result"><span class="gbadge">Fin de la partie</span><p class="msg"><b class="notr">${esc(st.p[st.win].n)}</b> <span>a vidé sa main en premier.</span></p></div>`;
+      if(ac())tone(180,.4,null,"sawtooth",.1);later(()=>finish(c,total,(round-1)+" manche(s) gagnée(s)"),1600)}};
+  const newRound=()=>{round++;st=vmDeal([pseudoIn.value.trim()||"Toi",...BOTS],(round-1)%4);draw();step()};
+  newRound();
+}
+
+/* ---------- Vide-main entre amis : invitation par pseudo, partie synchronisée par Supabase ---------- */
+let duel=null,duelChan=null;const duelSeen=new Set();
+const likeEsc=s=>s.replace(/[\\%_*]/g,m=>"\\"+m);
+function addDuelButton(c){const row=stage.querySelector(".gintro .row");if(!row)return;
+  const b=document.createElement("button");b.type="button";b.className="btn gold";b.id="duelBtn";b.innerHTML=`<span aria-hidden="true">👥</span> <span>Inviter un ami</span>`;
+  row.appendChild(b);b.onclick=e=>{e.stopPropagation();duelForm(c)};
+  // parties entre amis en cours : on peut les reprendre
+  if(live)sb.from("duels").select("*").eq("status","playing").gt("updated_at",new Date(Date.now()-6*3600e3).toISOString()).order("updated_at",{ascending:false}).limit(3)
+    .then(({data})=>{if(!data||!row.isConnected)return;data.forEach(r=>{const o=r.host===myId?r.guest_pseudo:r.host_pseudo,b2=document.createElement("button");
+      b2.type="button";b2.className="btn";b2.innerHTML=`<span>Reprendre la partie contre</span> <b class="notr">${esc(o||"")}</b>`;b2.onclick=e=>{e.stopPropagation();duelOpen(r)};row.appendChild(b2)})},()=>{})}
+function duelForm(c){
+  clearGame();
+  stage.innerHTML=`<div class="result"><span class="eyebrow">Partie entre amis</span><h2>Inviter un ami</h2>
+    <p class="hint">Tape le pseudo exact de ton ami sur WorldUltimateRecords. Il reçoit l'invitation s'il a le site ouvert.</p>
+    ${pseudoField()}<input id="duelWho" class="field" maxlength="24" placeholder="Pseudo de ton ami" autocomplete="off" style="max-width:280px">
+    <div class="row"><button type="button" class="btn solid" id="duelSend">Envoyer l'invitation</button><button type="button" class="btn" id="duelBack">Retour</button></div>
+    <p class="msg" id="duelMsg">Partie à 2 joueurs, pour le plaisir : elle ne compte pas pour le record.</p></div>`;
+  $("duelBack").onclick=()=>GAMES[c.id](c);
+  const inp=$("duelWho");inp.focus();
+  const bad=t=>{const m=$("duelMsg");m.textContent=t;m.className="msg bad";$("duelSend").disabled=false};
+  const send=async()=>{const m=$("duelMsg");if(!takePseudo(m))return;const who=inp.value.trim();if(!who){inp.focus();return}
+    if(!live)return bad("Le jeu en ligne n'est pas disponible pour le moment.");
+    $("duelSend").disabled=true;m.className="msg";m.textContent="Recherche du joueur…";
+    try{
+      if(!(await DB.ensureProfile()))return bad("Choisis d'abord un pseudo.");
+      const {data:ps,error:e1}=await sb.from("profiles").select("user_id,pseudo").ilike("pseudo",likeEsc(who)).limit(5);if(e1)throw e1;
+      const f=(ps||[]).find(p=>String(p.pseudo).toLowerCase()===who.toLowerCase());
+      if(!f)return bad("Aucun joueur avec ce pseudo. Vérifie l'orthographe.");
+      if(f.user_id===myId)return bad("Tu ne peux pas t'inviter toi-même.");
+      const st=vmDeal([pseudoIn.value.trim(),f.pseudo],Math.random()<.5?0:1);
+      const {data:row,error}=await sb.from("duels").insert({game:"n-cards",guest:f.user_id,state:st}).select().single();if(error)throw error;
+      track("duel_invite",{c:c.id});duelWait(row)}
+    catch(e){bad(T("Invitation impossible : {0}").replace("{0}",e.message||e))}};
+  $("duelSend").onclick=send;inp.onkeydown=e=>{if(e.key==="Enter")send()};
+}
+function duelWait(row){
+  clearGame();duel={id:row.id,v:row.version,row,me:0,waiting:true};const d=duel;
+  stage.innerHTML=`<div class="result"><span class="eyebrow">Invitation envoyée</span><h2 class="notr">${esc(row.guest_pseudo||"")}</h2>
+    <p class="hint">En attente de sa réponse… Garde cette page ouverte.</p><div class="vmwait" aria-hidden="true"><span></span><span></span><span></span></div>
+    <button type="button" class="btn" id="duelCancel">Annuler l'invitation</button><p class="msg" id="duelMsg"></p></div>`;
+  $("duelCancel").onclick=async()=>{await sb.from("duels").update({status:"cancelled",version:d.v+1}).eq("id",d.id).eq("status","invited");closeArena()};
+  const poll=setInterval(()=>duelPoll(),4000);cleanup.push(()=>{clearInterval(poll);if(duel===d)duel=null});
+}
+function duelOpen(row){
+  const c=CHM["n-cards"];if(!c||!row||!row.state||!row.state.p)return;
+  document.querySelectorAll(".duelinv").forEach(x=>{if(x.id==="inv-"+row.id)x.remove()});
+  arena.hidden=false;document.body.style.overflow="hidden";$("arenaTitle").textContent="Vide-main entre amis";
+  arena.style.setProperty("--gh",pHue(c.id));const ai=$("arenaIco");if(ai)ai.innerHTML=icon(c);
+  clearGame();stage.classList.add("top");
+  duel={id:row.id,v:row.version,row,me:row.host===myId?0:1,busy:false};const d=duel;
+  stage.innerHTML=`<div id="vmHud"></div><div id="vmRoot"></div>`;
+  const poll=setInterval(()=>duelPoll(),3000);cleanup.push(()=>{clearInterval(poll);if(duel===d)duel=null});
+  duelRender();
+}
+function duelRender(){
+  const d=duel;if(!d||d.waiting||!$("vmRoot"))return;const row=d.row,st=row.state,me=d.me,other=1-me;
+  $("vmHud").innerHTML=`<div class="lhud"><div><small>Toi</small><b class="notr">${esc(st.p[me].n)}</b><small class="num">${st.p[me].h.length}</small></div><div><small>Adversaire</small><b class="notr">${esc(st.p[other].n)}</b><small class="num">${st.p[other].h.length}</small></div></div>`;
+  if(row.status==="cancelled"||row.status==="declined"){$("vmRoot").innerHTML=`<div class="result"><p class="msg">Cette partie est terminée.</p><button type="button" class="btn" id="duelQuit">Quitter</button></div>`;$("duelQuit").onclick=closeArena;return}
+  if(row.status==="done"||st.win>=0){const won=st.win===me;
+    $("vmRoot").innerHTML=`<div class="result"><span class="gbadge">${won?"Tu as gagné !":"Tu as perdu…"}</span>
+      ${st.quit!=null?`<p class="msg">${st.quit===me?"Tu as abandonné la partie.":"Ton adversaire a abandonné la partie."}</p>`:""}
+      <div class="row"><button type="button" class="btn solid" id="duelRe">Revanche</button><button type="button" class="btn" id="duelQuit">Quitter</button></div></div>`;
+    $("duelRe").onclick=()=>duelPush(vmDeal([st.p[0].n,st.p[1].n],st.win===0?1:0),"playing");
+    $("duelQuit").onclick=closeArena;
+    if(won&&d.cf!==row.version){d.cf=row.version;confetti(["#ffc94a","#ff4fd8","#5fd0ff"])}return}
+  $("vmRoot").innerHTML=vmView(st,me,{msg:vmTurnMsg(st,me),busy:d.busy,extra:`<button type="button" class="btn ghost" id="duelGiveUp">Abandonner</button>`});
+  vmBind(st,me,(t,j,col)=>{if(d.busy||st.turn!==me||st.win>=0)return;const ns=JSON.parse(JSON.stringify(st));
+    if(t==="play"){vmSound(ns.p[me].h[j]);vmPlay(ns,me,j,col)}else if(t==="draw"){vmSound("D");vmDrawTurn(ns,me)}else vmPass(ns,me);
+    duelPush(ns,ns.win>=0?"done":"playing")});
+  const gu=$("duelGiveUp");if(gu)gu.onclick=()=>{if(!gu.dataset.ok){gu.dataset.ok="1";gu.textContent="Confirmer l'abandon";return}
+    const ns=JSON.parse(JSON.stringify(st));ns.win=other;ns.quit=me;duelPush(ns,"done")};
+}
+async function duelPush(ns,status){
+  const d=duel;if(!d||d.busy)return;const v0=d.v;d.busy=true;
+  d.row=Object.assign({},d.row,{state:ns,status,version:v0+1});d.v=v0+1;duelRender();
+  const {data,error}=await sb.from("duels").update({state:ns,status,version:v0+1}).eq("id",d.id).eq("version",v0).select().maybeSingle();
+  if(duel!==d)return;d.busy=false;
+  if(error||!data){toast(error?T("Coup non envoyé : {0}").replace("{0}",error.message):"La partie a changé : mise à jour…");d.v=-1;await duelPoll();return}
+  duelApply(data);
+}
+async function duelPoll(){const d=duel;if(!d||!live)return;
+  const {data}=await sb.from("duels").select("*").eq("id",d.id).maybeSingle();if(!data||duel!==d)return;
+  if(data.version!==d.v||d.waiting)duelApply(data)}
+function duelApply(row){
+  const d=duel;if(!d||row.id!==d.id)return;
+  if(d.waiting){if(row.status==="playing")duelOpen(row);
+    else if(row.status==="declined"||row.status==="cancelled"){const m=$("duelMsg");if(m){m.textContent="Ton ami a refusé l'invitation.";m.className="msg bad"}const b=$("duelCancel");if(b)b.remove()}return}
+  if(row.version<d.v||d.busy)return;
+  const wasMine=d.row&&d.row.state&&d.row.state.turn===d.me;
+  d.v=row.version;d.row=row;
+  if(row.state&&row.state.turn===d.me&&!wasMine&&row.status==="playing"&&ac())tone(880,.1,null,"triangle",.08);
+  duelRender();
+}
+function duelBanner(row,kind){
+  const id="inv-"+row.id;if($(id))return;const who=kind==="acc"?row.guest_pseudo:row.host_pseudo;
+  const box=document.createElement("div");box.className="duelinv";box.id=id;box.setAttribute("role","alert");
+  box.innerHTML=`<span class="ic" aria-hidden="true">🃏</span><div class="tx"><b class="notr">${esc(who||"")}</b> <span>${kind==="acc"?"a accepté ta partie de Vide-main !":"t'invite à une partie de Vide-main."}</span></div>
+    <div class="row"><button type="button" class="btn solid" data-a="ok">${kind==="acc"?"Jouer":"Accepter"}</button><button type="button" class="btn ghost" data-a="no">${kind==="acc"?"Plus tard":"Refuser"}</button></div>`;
+  document.body.appendChild(box);
+  if(ac())tone(880,.12,null,"triangle",.1);
+  if(document.hidden&&"Notification" in window&&Notification.permission==="granted"){try{new Notification("WorldUltimateRecords",{body:(who||"")+" · Vide-main",tag:id})}catch(_){}}
+  box.onclick=async e=>{const a=e.target.closest("[data-a]");if(!a)return;box.remove();
+    if(kind==="acc"){if(a.dataset.a==="ok"){const {data}=await sb.from("duels").select("*").eq("id",row.id).maybeSingle();if(data&&data.status==="playing")duelOpen(data);else toast("Cette partie n'est plus disponible.")}return}
+    if(a.dataset.a==="no"){await sb.from("duels").update({status:"declined",version:row.version+1}).eq("id",row.id).eq("status","invited");return}
+    const {data,error}=await sb.from("duels").update({status:"playing",version:row.version+1}).eq("id",row.id).eq("status","invited").select().maybeSingle();
+    if(error||!data){toast("Cette invitation n'est plus valable.");return}
+    duelOpen(data)};
+}
+function onDuelRow(row){
+  if(!row||!row.id||!myId)return;
+  if(duel&&duel.id===row.id){duelApply(row);return}
+  if(row.status!=="invited"){const b=$("inv-"+row.id);if(b&&b.dataset.k!=="acc")b.remove()}
+  if(row.guest===myId&&row.status==="invited"&&!duelSeen.has(row.id)){duelSeen.add(row.id);duelBanner(row,"inv")}
+  if(row.host===myId&&row.status==="playing"&&row.version<=1&&!duelSeen.has("acc-"+row.id)){duelSeen.add("acc-"+row.id);duelBanner(row,"acc");const b=$("inv-"+row.id);if(b)b.dataset.k="acc"}
+  if(row.host===myId&&row.status==="declined"&&!duelSeen.has("dec-"+row.id)){duelSeen.add("dec-"+row.id);toast(T("{0} a refusé ta partie de Vide-main.").replace("{0}",row.guest_pseudo||""))}
+}
+async function duelInit(){
+  if(!live||!sb||duelChan)return;
+  duelChan=sb.channel("duels").on("postgres_changes",{event:"*",schema:"public",table:"duels"},p=>onDuelRow(p.new)).subscribe();
+  const since=new Date(Date.now()-20*60000).toISOString();
+  const {data,error}=await sb.from("duels").select("*").eq("guest",myId).eq("status","invited").gt("created_at",since);
+  if(!error)(data||[]).forEach(onDuelRow);
+}
 
 window.addEventListener("wurlang",()=>{feedSig="";const mp=$("modPanel");if(mp)mp.dataset.sig="";renderAll();if(currentTab==="ligue")renderLeague()});
 renderLegal(); rebuildChallenges(); renderAll(); DB.init();
