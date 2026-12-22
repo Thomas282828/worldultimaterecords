@@ -16,7 +16,7 @@ const N=v=>nf.format(Math.round(+v||0));
 const P=(a,b)=>b>0?Math.round(100*a/b):null;
 const PS=(a,b)=>{const p=P(a,b);return p==null?"–":p+" %"};
 const DEMO=/[?&]demo=1/.test(location.search);
-const TABS={defis:"Défis",records:"Records",aura:"Battles d'aura",shorts:"Shorts",profil:"Profil",legal:"Mentions légales",membre:"Pass Néon",classement:"Classement",ligue:"Ligues"};
+const TABS={defis:"Défis",records:"Records",aura:"Battles d'aura",shorts:"Shorts",profil:"Profil",legal:"Mentions légales",membre:"Pass Néon",classement:"Classement",ligue:"Ligues",pub:"Mettre une pub"};
 const DEV={mobile:"Téléphone",tablet:"Tablette",desktop:"Ordinateur",inconnu:"Inconnu"};
 const DAYS=["","Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
 const LANGS={fr:"Français",en:"Anglais",es:"Espagnol",pt:"Portugais",ar:"Arabe",hi:"Hindi",bn:"Bengali",ru:"Russe",zh:"Chinois",id:"Indonésien",de:"Allemand",it:"Italien",nl:"Néerlandais",tr:"Turc",ja:"Japonais",ko:"Coréen",pl:"Polonais"};
@@ -119,7 +119,7 @@ function table(key,cols,rows,defSort){
   const st=sortState[key]||defSort; sortState[key]=st;
   const c=cols.find(x=>x.k===st.k)||cols[0];
   const sorted=rows.slice().sort((a,b)=>{const va=c.sv?c.sv(a):a[c.k],vb=c.sv?c.sv(b):b[c.k];
-    const r=(typeof va==="string"?String(va).localeCompare(vb,"fr"):(va==null?-1:va)-(vb==null?-1:vb));return st.dir==="asc"?r:-r});
+    const r=(typeof va==="string"?String(va).localeCompare(vb,"fr"):(va==null?-2:va)-(vb==null?-2:vb));return st.dir==="asc"?r:-r});
   return `<div class="tablewrap"><table data-tkey="${key}"><thead><tr>${cols.map(x=>`<th class="${x.r?"r":""}" data-k="${x.k}" title="${esc(x.t||"")}" ${x.k===st.k?`aria-sort="${st.dir==="asc"?"ascending":"descending"}"`:""}>${x.l}</th>`).join("")}</tr></thead>
     <tbody>${sorted.map(r=>`<tr>${cols.map(x=>`<td class="${x.r?"r":""}">${x.f?x.f(r):esc(r[x.k])}</td>`).join("")}</tr>`).join("")||`<tr><td colspan="${cols.length}" class="empty">Pas encore de données.</td></tr>`}</tbody></table></div>`;
 }
@@ -185,10 +185,42 @@ function render(){
   ${!since?`<div class="banner">Le suivi des visites vient d'être activé : les chiffres vont se remplir au fil des visites. En attendant, les essais officiels et les tentatives enregistrées avant aujourd'hui sont déjà comptés plus bas.</div>`:since>daily[0]?.day?`<div class="banner">Suivi des visites actif depuis le ${fdateLong(since)}. Avant cette date, seuls les essais officiels et les tentatives enregistrées sont comptés.</div>`:""}
 
   <div class="grid kpis">
-    ${tile("Visiteurs aujourd'hui",N(k.today.visitors),`Hier : ${N(k.yesterday.visitors)}`)}
+    ${tile("Joueurs aujourd'hui",N(k.today.players),delta(k.today.players,k.yesterday.players)+` vs hier (${N(k.yesterday.players)})`)}
+    ${tile("Joueurs sur 7 jours",N(k.week.players),delta(k.week.players,k.prev_week.players)+" vs 7 j d'avant")}
+    ${tile("Visiteurs aujourd'hui",N(k.today.visitors),delta(k.today.visitors,k.yesterday.visitors)+` vs hier (${N(k.yesterday.visitors)})`)}
     ${tile("Visiteurs sur 7 jours",N(k.week.visitors),delta(k.week.visitors,k.prev_week.visitors)+" vs 7 j d'avant")}
-    ${tile("Nouveaux sur 7 jours",N(k.week.new),delta(k.week.new,k.prev_week.new)+" vs 7 j d'avant")}
+    ${tile("Parties aujourd'hui",N(k.today.plays),delta(k.today.plays,k.yesterday.plays)+` vs hier (${N(k.yesterday.plays)})`)}
     ${tile("Parties sur 7 jours",N(k.week.plays),delta(k.week.plays,k.prev_week.plays)+" vs 7 j d'avant")}
+    ${tile("Nouveaux sur 7 jours",N(k.week.new),delta(k.week.new,k.prev_week.new)+" vs 7 j d'avant")}
+  </div>
+  <p class="note" style="margin:0 0 14px">Visiteurs : tous ceux qui ouvrent le site. Joueurs : ceux qui finissent au moins une partie. La journée d'aujourd'hui n'est pas finie : son % remonte jusqu'à minuit.</p>
+
+  <section class="card"><h2>Joueurs par jour</h2><p class="sub">Personnes différentes qui ont fini au moins une partie</p>
+    ${barChart(daily.map(x=>({label:lab(x),v:x.players,tip:`${fdate(x.day)} : <b>${N(x.players)}</b> joueurs · ${N(x.plays)} parties`})),{title:"Joueurs par jour",w:innerWidth<700?360:1100,h:innerWidth<700?200:220,labels:innerWidth<700?5:10})}</section>
+
+  <section class="grid two">
+    <div class="card"><h2>Les joueurs les plus actifs</h2><p class="sub">Les 20 premiers sur les ${days} derniers jours</p>
+      ${table("top",[
+        {k:"pseudo",l:"Pseudo",f:r=>esc(r.pseudo)},
+        {k:"plays",l:"Parties",r:1,f:r=>N(r.plays)},
+        {k:"games",l:"Jeux différents",r:1,f:r=>N(r.games)},
+        {k:"days",l:"Jours actifs",r:1,f:r=>N(r.days)},
+        {k:"since",l:"Depuis",r:1,f:r=>r.since?fdate(r.since):"–"}
+      ],d.top_players||[],{k:"plays",dir:"desc"})}
+      <p class="note">Pense à les remercier ou à les citer dans une vidéo : ça donne envie aux autres de jouer.</p></div>
+    <div class="card"><h2>Jour par jour</h2><p class="sub">Le % compare chaque jour avec la veille</p>
+      ${table("days",[
+        {k:"day",l:"Jour",f:r=>fdate(r.day)+(r.day===d.today?' <span class="pill new">en cours</span>':"")},
+        {k:"players",l:"Joueurs",r:1,f:r=>N(r.players)},
+        {k:"dp",l:"+ / −",r:1,t:"Joueurs : évolution par rapport à la veille",f:r=>r.prev?delta(r.players,r.prev.players):"–"},
+        {k:"visitors",l:"Visiteurs",r:1,f:r=>N(r.visitors)},
+        {k:"dv",l:"+ / −",r:1,t:"Visiteurs : évolution par rapport à la veille",f:r=>r.prev?delta(r.visitors,r.prev.visitors):"–"},
+        {k:"plays",l:"Parties",r:1,f:r=>N(r.plays)}
+      ],dayRows(daily,since),{k:"day",dir:"desc"})}
+      <p class="note">Les 14 derniers jours au maximum.</p></div>
+  </section>
+
+  <div class="grid kpis">
     ${tile("Fidélité (DAU/MAU)",k.dau_mau==null?"–":String(k.dau_mau).replace(".",",")+" %",`Part des joueurs du mois qui viennent chaque jour`,"Au-dessus de 20 %, le jeu devient une habitude.")}
     ${tile("Parties par joueur et par jour",k.plays_per_player_day==null?"–":String(k.plays_per_player_day).replace(".",","),`Jours actifs par visiteur : ${k.days_per_user==null?"–":String(k.days_per_user).replace(".",",")}`)}
     ${tile("Revenus le lendemain",ret.d1==null?"–":ret.d1+" %",`Revenus dans la semaine : ${ret.w1==null?"–":ret.w1+" %"}`,"Rétention J+1 et J+7, sur la période.")}
@@ -276,16 +308,7 @@ function render(){
     </div>
     <div id="admCmts"><p class="msg">Chargement des derniers commentaires…</p></div></section>
 
-  <section class="grid two">
-    <div class="card"><h2>Les joueurs les plus accros</h2><p class="sub">Sur les ${days} derniers jours</p>
-      ${table("top",[
-        {k:"pseudo",l:"Pseudo",f:r=>esc(r.pseudo)},
-        {k:"plays",l:"Parties",r:1,f:r=>N(r.plays)},
-        {k:"games",l:"Jeux différents",r:1,f:r=>N(r.games)},
-        {k:"days",l:"Jours actifs",r:1,f:r=>N(r.days)},
-        {k:"since",l:"Depuis",r:1,f:r=>r.since?fdate(r.since):"–"}
-      ],d.top_players||[],{k:"plays",dir:"desc"})}
-      <p class="note">Pense à les remercier ou à les citer dans une vidéo : ça donne envie aux autres de jouer.</p></div>
+  <section>
     <div class="card"><h2>Depuis le début</h2><p class="sub">Totaux du site</p>
       ${hbars([
         {label:"Visiteurs suivis",v:d.totals.visitors_all_time},
@@ -335,6 +358,12 @@ function sumRet(rows){
   rows.forEach(r=>{if(r.d1!=null){s1+=r.d1;n1+=r.size}if(r.w1!=null){s7+=r.w1;n7+=r.size}});
   return {d1:n1?Math.round(100*s1/n1):null,w1:n7?Math.round(100*s7/n7):null};
 }
+function dayRows(daily,since){
+  const ev=(a,b)=>b?(a-b)/b:(a?9:0);
+  return daily.map((x,i)=>{const prev=i>0&&since&&daily[i-1].day>=since?daily[i-1]:null;
+    return Object.assign({},x,{prev,dp:prev?ev(x.players,prev.players):null,dv:prev?ev(x.visitors,prev.visitors):null})})
+    .filter(x=>since&&x.day>=since).slice(-14);
+}
 function mergeGames(d){
   const m={};
   const get=id=>m[id]||(m[id]={id,opens:0,plays:0,practice:0,players:0,saves:0,limits:0,shares:0,plays_7d:0,plays_prev_7d:0,replayers:0,starts:0,attempts:0});
@@ -361,7 +390,7 @@ function demoData(){
   const ret=daily.slice().reverse().map((x,i)=>({day:x.day,size:x.new,d1:i>=1?Math.round(x.new*(.15+rnd()*.15)):null,w1:i>=7?Math.round(x.new*(.25+rnd()*.15)):null,m1:i>=30?Math.round(x.new*(.1+rnd()*.1)):null}));
   const wk=daily.slice(-7).reduce((s,x)=>s+x.visitors,0);
   return {generated_at:new Date().toISOString(),today:iso(today),days,tracking_since:daily[0].day,live_now:3,
-    kpi:{today:{visitors:daily.at(-1).visitors,new:daily.at(-1).new,plays:daily.at(-1).plays,players:40},yesterday:{visitors:daily.at(-2)?.visitors||0},
+    kpi:{today:{visitors:daily.at(-1).visitors,new:daily.at(-1).new,plays:daily.at(-1).plays,players:daily.at(-1).players},yesterday:{visitors:daily.at(-2).visitors,new:daily.at(-2).new,plays:daily.at(-2).plays,players:daily.at(-2).players},
       week:{visitors:wk,new:Math.round(wk*.4),plays:wk*3,players:Math.round(wk*.7)},prev_week:{visitors:Math.round(wk*.86),new:Math.round(wk*.33),plays:Math.round(wk*2.6),players:Math.round(wk*.6)},
       period:{visitors:wk*3,new:wk*2,plays:wk*10,players:wk*2,shares:12,limits:85},dau_mau:14.2,days_per_user:1.9,plays_per_player_day:4.3},
     totals:{visitors_all_time:2140,accounts:2300,accounts_with_password:96,pseudos:640,attempts:5120,aura_posts:58,leagues:12,custom_challenges:31,
