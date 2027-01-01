@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tilt+Neon&family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261231a">
+<link rel="stylesheet" href="styles.css?v=20270101a">
 </head>
 <body>
 <header class="top">
@@ -56,6 +56,7 @@
       <span class="note" id="syncNote">Ton pseudo apparaît à côté de tes scores dans les classements.</span>
     </div>
 
+    <div class="dgrid" id="dailyBox" hidden></div>
     <div class="portal" id="portal">
       <div class="pfeat" id="pFeat"></div>
       <div class="ptools">
@@ -64,6 +65,8 @@
       </div>
       <div id="pRows"></div>
     </div>
+
+    <div class="dgrid two" id="dailyBox2" hidden></div>
 
     <div class="createtop"><p><b>Invente ton propre défi</b><span>Tu gagnes 1 pièce chaque fois qu'un joueur bat un record sur ton défi.</span></p><button class="btn solid" type="button" id="openCreateTop">Créer un nouveau record</button></div>
 
@@ -110,6 +113,7 @@
   <section id="records" class="view" hidden>
     <p class="eyebrow">Classements</p>
     <h1>Records actuels et tentatives</h1>
+    <div class="dcard ultbox" id="ultBox" hidden></div>
     <div class="search"><input id="q" class="field" type="search" placeholder="Rechercher un joueur ou un défi…" aria-label="Rechercher un joueur ou un défi"></div>
     <div class="chips" id="chips"></div>
     <div class="mod" id="modPanel" hidden>
@@ -175,6 +179,10 @@
     <div id="cmtBox"></div>
   </section>
 
+  <section id="garage" class="view" hidden>
+    <div id="garageBox"></div>
+  </section>
+
   <section id="ligue" class="view" hidden>
     <div id="leagueBox"></div>
   </section>
@@ -195,6 +203,7 @@
       <li><b>Tes signalements</b>, visibles seulement par toi et l'administrateur.</li>
       <li><b>Tes commentaires</b>, affichés publiquement sous les défis avec ton pseudo. Tu peux les supprimer à tout moment.</li>
       <li><b>Tes pièces</b> : leur nombre et l'historique de ce qui t'en a fait gagner ou dépenser. Ce sont des pièces de jeu, sans valeur en argent.</li>
+      <li><b>Ta progression</b> : ta série de jours, tes missions, ta ligue, tes objets du garage, et la trace de ta meilleure partie (ton « fantôme »), que les autres joueurs peuvent affronter. Si tu viens par le lien d'un ami, le site retient qui t'a invité pour le récompenser.</li>
       <li><b>Des statistiques de visite anonymes</b> : pages ouvertes, parties jouées, type d'appareil et site d'origine, pour améliorer le jeu. Elles ne sont ni vendues, ni utilisées pour de la publicité.</li>
     </ul>
     <p>Ces données servent uniquement à faire fonctionner et à améliorer le site. Elles ne sont ni vendues, ni utilisées pour de la publicité. Elles sont conservées jusqu'à ce que tu les supprimes, ou jusqu'à leur suppression par l'administrateur.</p>
@@ -234,9 +243,9 @@
 <div class="toast" id="toast" hidden></div>
 <div class="captcha" id="captchaBox" hidden><div class="captcha-box"><p class="msg">Vérification anti-robot…</p><div id="captchaWidget"></div></div></div>
 
-<script src="config.js?v=20261231a"></script>
+<script src="config.js?v=20270101a"></script>
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=20261231a"></script>
-<script src="i18n.js?v=20261231a"></script>
+<script src="app.js?v=20270101a"></script>
+<script src="i18n.js?v=20270101a"></script>
 </body>
 </html>

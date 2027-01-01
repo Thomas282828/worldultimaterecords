@@ -725,3 +725,71 @@ svg.chart .recl-t{fill:var(--muted);font:12px var(--ui)}
 .duelinv .ic{font-size:26px}.duelinv .tx{flex:1;min-width:160px}.duelinv .row{gap:8px;margin:0}
 @keyframes vmin{from{transform:translate(-50%,30px);opacity:0}}
 @media (max-width:520px){.vmc{width:46px;height:68px;font-size:18px}.vmpile .vmc{width:58px;height:86px}.vmc.back.deck{width:48px;height:70px}.vmo{min-width:88px;padding:6px 8px}}
+
+/* ================= tous les jours : cartes, garage, fantômes ================= */
+.crown{display:inline-block;margin-inline-start:4px;font-size:.95em;filter:drop-shadow(0 0 6px rgba(255,201,74,.8))}
+.dgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.dgrid.two{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:28px}
+.dgrid[hidden],.dcard[hidden]{display:none}
+.dcard{display:flex;flex-direction:column;gap:10px;min-width:0;padding:16px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(160deg,rgba(176,76,255,.10),transparent 55%),var(--surface)}
+.dcard h2,.dcard h3,.dcard p{margin:0}
+.dcard h3{font-size:18px}
+.dcard .btn{align-self:flex-start}
+.dcard .fullrank{margin-top:auto}
+.dgame{--h:275;border-color:hsl(var(--h) 90% 60% / .5);background:radial-gradient(90% 80% at 0% 0%,hsl(var(--h) 90% 50% / .32),transparent 65%),var(--surface)}
+.dgame-top{display:flex;gap:12px;align-items:center}
+.dgame-top>div{min-width:0}
+.dgame .picon{flex:none;width:58px;height:58px;padding:11px;border-radius:16px;color:#fff;background:hsl(var(--h) 70% 30%);box-shadow:0 0 22px hsl(var(--h) 90% 55% / .5)}
+.dgame .picon svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:1.7}
+.dgame h2{font-size:22px;line-height:1.1;margin-top:5px}
+.dgame .pbadge{position:static;display:inline-block}
+.dchamp{font-size:14px}
+.dlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.dlist li{display:flex;align-items:center;gap:10px;padding:5px 10px;border-radius:9px;background:rgba(255,255,255,.04);font-size:14px}
+.dlist li.me{background:rgba(255,201,74,.13);outline:1px solid rgba(255,201,74,.4)}
+.dlist .rk{width:1.6em;color:var(--muted);font-weight:700}
+.dlist .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dlist.big{max-width:560px}.dlist.big li{font-size:16px;padding:8px 12px}
+.dlist li.first{background:linear-gradient(90deg,rgba(255,201,74,.25),rgba(255,201,74,.05));font-weight:700}
+.dhead{display:flex;align-items:center;gap:12px}
+.dflame{font-size:40px;line-height:1;filter:grayscale(1) opacity(.55)}
+.dflame.on{filter:drop-shadow(0 0 14px rgba(255,138,43,.8))}
+.dbig{font-size:38px;line-height:1;color:var(--gold)}
+.ddots{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;direction:ltr}
+.ddots span{display:grid;place-items:center;aspect-ratio:1;border-radius:10px;border:1px solid var(--line);font:700 13px var(--mono);color:var(--muted);background:rgba(255,255,255,.03)}
+.ddots span.on{background:linear-gradient(160deg,#ffb52e,#ff5a3d);border-color:transparent;color:#1b0a00}
+.dmis ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.dmis li{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.04);font-size:14px}
+.dmis li>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.dmis li.ok{outline:1px solid rgba(255,201,74,.55)}
+.dmis li.got{opacity:.6}
+.dmis .btn{align-self:center;flex:none}
+.dbar{height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.dbar i{display:block;height:100%;background:linear-gradient(90deg,#b04cff,#ff4fd8)}
+.dmis li.ok .dbar i,.dmis li.got .dbar i{background:var(--good)}
+.drew{display:inline-flex;align-items:center;gap:5px;color:var(--gold);font-weight:700}
+.dok{color:var(--good);font-weight:800;font-size:18px}
+.dult{border-color:rgba(255,201,74,.55);background:radial-gradient(100% 70% at 50% 0%,rgba(255,201,74,.2),transparent 70%),var(--surface)}
+.dultop{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:linear-gradient(90deg,rgba(255,201,74,.28),rgba(255,201,74,.06));font-size:17px}
+.dultop b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dultop .num{color:var(--gold);white-space:nowrap}
+.dleague.t1{border-color:rgba(210,220,240,.5)}.dleague.t2{border-color:rgba(255,201,74,.6)}
+.dbigline{font-size:18px;font-weight:700;color:var(--gold)}
+.dlink{display:block;font-size:12px;padding:8px 10px;border-radius:9px;background:var(--bg);border:1px solid var(--line);overflow-wrap:anywhere;user-select:all}
+.ultbox{margin:0 0 18px;border-color:rgba(255,201,74,.55)}
+.gprev{width:100%;height:auto;border-radius:12px;background:radial-gradient(80% 90% at 50% 100%,rgba(176,76,255,.35),transparent 70%),#0b0618}
+.gtop{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:18px;align-items:center;margin-top:16px}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.gitem{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px;text-align:center;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.gitem canvas{width:100%;height:auto;border-radius:10px;background:radial-gradient(80% 90% at 50% 100%,rgba(95,208,255,.2),transparent 70%),#0b0618}
+.gitem.on{border-color:var(--good);box-shadow:0 0 16px rgba(94,230,168,.25)}
+.ghbox{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px}
+.ghbox form{justify-content:center}.ghbox .field{max-width:220px}
+.ghlist{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.ghsel{margin:0;padding:8px 14px;border-radius:12px;border:1px solid rgba(217,244,255,.35);background:rgba(217,244,255,.07)}
+.ghres{display:inline-block;padding:7px 14px;border-radius:12px;border:1px solid var(--line)}
+.ghres.good{border-color:var(--good);color:var(--good)}
+@media (max-width:1100px){.dgrid.two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.dgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.dgame{grid-column:1/-1}}
+@media (max-width:620px){.dgrid,.dgrid.two,.gtop{grid-template-columns:minmax(0,1fr)}.ggrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){[dir=rtl] .top-actions{right:auto;left:16px}}

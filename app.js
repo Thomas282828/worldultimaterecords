@@ -215,6 +215,7 @@ const WEB_IDS=BASE.filter(c=>c.kind==="web").map(c=>c.id);
 // attempt in UI: {id, uid, pseudo, c, v, t, vid(url|null), path, code, status: auto|pending|ok|no, hidden}
 let attempts=[], myId=null, isAdmin=false, sb=null, live=false, currentTab="defis", profileUid=null;
 let myProfile=null, myEmail="", isAnon=true, hasPw=false, reports=[], memberSince={}, colors={}, members=new Set(), mySub=null, usage={}, practice=false, introSkip=false, coins=0, prepaid=null, comments=[], cmtFor=null, cmtScroll=false;
+let daily=null,dailyAt=0,dailyForce=false,dailyEnd=0,dailySig="",dailyBusy=null,ghostSel=null,lastRun=null;
 const COIN_PRICE=5;
 const LIMIT=3;
 const parisToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris"}).format(new Date());
@@ -296,7 +297,7 @@ const DB={
     setPill("on","Classement en ligne",isAdmin?"Connecté en tant qu'administrateur.":"Ton pseudo est réservé pour toi. Tes scores apparaissent dans les classements de tous les joueurs.");
     trackVisit();
     await this.refresh();
-    duelInit();
+    duelInit(); useInvite();
   },
   local(){
     live=false; myId="local"; $("setupNote").hidden=!!(CFG.supabaseUrl&&CFG.supabaseAnonKey);
@@ -332,7 +333,7 @@ const DB={
     const [ai,aiv]=await Promise.all([sb.from("aura_ideas").select("*").order("created_at",{ascending:false}).limit(1000),sb.from("aura_idea_votes").select("user_id,idea_id").limit(20000)]);
     if(!ai.error)auraIdeas=ai.data; if(!aiv.error)auraIdeaVotes=aiv.data;
     if(!ap.error)auraPosts=ap.data.map(rowToAura); if(!av.error)auraVotes=av.data; auraReports=ar&&!ar.error?ar.data||[]:[];
-    rebuildChallenges(); renderAll(); notifyNew();
+    rebuildChallenges(); renderAll(); await loadDaily(); notifyNew();
   },
   saveLocal(){lsSet(LS,{attempts,customs,aura:auraPosts.map(p=>({id:p.id,user_id:p.uid,pseudo:p.pseudo,kind:p.kind,parent_id:p.parent,title:p.title,source:p.source,side:p.side,status:p.status,hidden:p.hidden,t:p.t,dec:p.dec,emo:p.emo})),auraVotes,ideas:auraIdeas,ideaVotes:auraIdeaVotes})},
   // consomme un essai officiel (3 par défi et par jour, illimité pour les membres)
@@ -347,6 +348,7 @@ const DB={
     const {data,error}=await sb.rpc("start_attempt",{p_challenge:cid,p_use_coins:!!useCoins});
     if(error){toast("Impossible de démarrer : "+error.message);return {ok:false,reason:"error"}}
     if(data&&data.coins!=null){coins=+data.coins||0;renderCoins()}
+    if(data&&data.bonus!=null&&daily)daily.bonus=+data.bonus;
     if(data&&data.ok)usage[cid]={started:((usage[cid]||{}).started||0)+1};
     return data||{ok:false,reason:"error"};
   },
@@ -375,7 +377,7 @@ const DB={
     const before=coins;
     const {error}=await sb.from("attempts").insert({pseudo,challenge:o.c,value:o.v,status:o.status,video_path:o.path||null,code:o.code||null,consent_at:o.consent||null,better:(CHM[o.c]&&CHM[o.c].better)||null});
     if(error){toast("Enregistrement impossible : "+(/row-level security/.test(error.message)?"limite de 40 tentatives par heure atteinte, ou session expirée. Réessaie plus tard.":error.message));return false}
-    track("save",{c:o.c,v:+o.v}); await this.refresh();
+    track("save",{c:o.c,v:+o.v}); const sn0=daily?daily.streak.n:0; dailyForce=true; await this.refresh(); dailyAfterSave(o,sn0);
     if(coins>before)toast(`Bravo ! +${coins-before} pièces`);
     else if(o.status==="auto"){const last=attempts.filter(x=>x.uid===myId&&x.c===o.c).sort((x,y)=>y.t-x.t)[0];if(last&&last.status==="pending")toast("Score exceptionnel ! Il sera vérifié avant d'entrer au classement.")}
     return true;
@@ -797,7 +799,7 @@ function drawBg(cv,t){
   g.globalAlpha=1;g.strokeStyle=`rgba(${col},.9)`;g.lineWidth=2*dpr;g.shadowBlur=16*dpr;g.beginPath();g.moveTo(0,hy);g.lineTo(W,hy);g.stroke();g.shadowBlur=0;
 }
 (function loop(t){if(!reduce&&currentTab==="shorts")visible.forEach(cv=>drawBg(cv,t));requestAnimationFrame(loop)})(0);
-function renderAll(){if(currentTab==="membre")renderPass();if(currentTab==="ligue"&&leagueData&&!leagueData.loading)renderLeague();if(currentTab==="classement")renderRanking();renderWeekly();renderChannel();renderGrids();renderRecords();renderFeed();renderAura();renderNotifs();if(currentTab==="profil")renderProfile()}
+function renderAll(){renderDaily();if(currentTab==="garage")renderGarage();if(currentTab==="membre")renderPass();if(currentTab==="ligue"&&leagueData&&!leagueData.loading)renderLeague();if(currentTab==="classement")renderRanking();renderWeekly();renderChannel();renderGrids();renderRecords();renderFeed();renderAura();renderNotifs();if(currentTab==="profil")renderProfile()}
 
 /* ================= player links ================= */
 const plink=a=>a&&a.uid?`<a class="plink" href="#p-${esc(a.uid)}"${pseudoStyle(a.uid)}>${esc(a.pseudo)}</a>${memberBadge(a.uid)}`:esc(a&&a.pseudo||"");
@@ -1083,7 +1085,7 @@ function renderProfile(){
     :`<div class="empty">Pas encore de score validé.</div>`);
   if(!own)html+=auraProfileHtml(uid,false);
   if(own){
-    html+=`<div class="passline coinline"><span class="coin-ic" aria-hidden="true"></span><span>Mes pièces :</span> <b class="num">${coins}</b><span class="msg">Bats des records pour en gagner : +10 pour un record du site, +2 pour ton record perso. Un essai en plus coûte ${COIN_PRICE} pièces.</span></div>`;
+    html+=`<div class="passline coinline"><span class="coin-ic" aria-hidden="true"></span><span>Mes pièces :</span> <b class="num">${coins}</b><span class="msg">Bats des records pour en gagner : +10 pour un record du site, +2 pour ton record perso. Un essai en plus coûte ${COIN_PRICE} pièces.</span>${daily?`<a class="btn sm gold" href="#garage">Ouvrir le garage</a>`:""}</div>`;
     html+=`<h2 style="margin-top:28px">Mes tentatives</h2>`+(mineAll.length?`<div class="tablewrap"><table><thead><tr><th>Quand</th><th>Défi</th><th class="r">Score</th><th>Statut</th><th></th></tr></thead><tbody>
       ${mineAll.map(a=>`<tr><td>${esc(ago(a.t))}</td><td>${esc(CHM[a.c].name)}</td><td class="r num">${esc(CHM[a.c].fmt(a.v))}</td><td>${statusBadge(a)}${a.vid?` <a href="#" data-pvid="${esc(a.id)}">vidéo</a>`:""}</td>
         <td class="acts">${a.vid&&a.status==="ok"?`<button class="btn sm gold" data-short="${esc(a.id)}">Créer mon Short</button>`:""}<button class="btn sm ghost" data-del="${esc(a.id)}">Supprimer</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Aucune tentative.</div>`);
@@ -1140,7 +1142,7 @@ function bindAccount(){
 
 /* ================= notifications ================= */
 function notifItems(){
-  const out=[]; if(!myId)return out;
+  const out=[]; if(!myId)return out; out.push(...dailyNotifs());
   const mine=list().filter(a=>a.uid===myId), flags=recordFlags();
   for(const a of mine){if(a.status==="ok")out.push({k:"ok-"+a.id,t:`Ta vidéo « ${CHM[a.c].name} » (${CHM[a.c].fmt(a.v)}) a été validée !`,h:"#profil"});
     if(a.status==="no")out.push({k:"no-"+a.id,t:`Ta vidéo « ${CHM[a.c].name} » a été refusée.`,h:"#profil"})}
@@ -1159,6 +1161,10 @@ function notifItems(){
   return out;
 }
 let notified=new Set(), notifInit=false;
+function dailyNotifs(){return (daily?daily.alerts:[]).map(x=>{const c=CHM[x.c],n=c?c.name:"";
+  const t=x.kind==="ghost"&&c?`${x.from||"Un joueur"} a battu ton fantôme sur « ${n} » : ${c.fmt(x.v)}`:x.kind==="champion"&&c?`Tu es le champion du jour sur « ${n} » : +20 pièces !`:x.kind==="invite"?`${x.from||"Un joueur"} a joué grâce à ton invitation : +5 essais bonus !`
+    :x.kind==="ligue_up"?`Tu montes en ligue ${TIERS[x.v]?TIERS[x.v][0]:""} !`:x.kind==="ligue_down"?`Tu redescends en ligue ${TIERS[x.v]?TIERS[x.v][0]:""}.`:x.kind==="ultime"?"👑 Tu détiens le Record ultime !":x.kind==="ultime_perdu"?`${x.from||"Un joueur"} t'a pris le Record ultime.`:"";
+  return t?{k:"dl-"+x.id,t,h:x.kind.startsWith("ultime")?"#records":"#defis"}:null}).filter(Boolean)}
 function renderNotifs(){
   const seen=new Set(lsGet("wur_seen",[])), items=notifItems(), unread=items.filter(i=>!seen.has(i.k));
   const b=$("bellCount"); b.textContent=unread.length; b.hidden=!unread.length;
@@ -1489,7 +1495,7 @@ async function openShortMaker(a){
 const COLORS={violet:["Violet","#c77dff"],cyan:["Cyan","#5fd0ff"],rose:["Rose","#ff6fb5"],or:["Or","#ffc94a"],vert:["Vert","#5ee6a8"]};
 function seniority(uid){const s=memberSince[uid];if(!s)return {label:"PASS",tier:0};const m=Math.floor((Date.now()-s)/(30.44*864e5));
   return m>=12?{label:"PASS · 1 AN",tier:4}:m>=6?{label:"PASS · 6 MOIS",tier:3}:m>=3?{label:"PASS · 3 MOIS",tier:2}:m>=1?{label:"PASS · 1 MOIS",tier:1}:{label:"PASS",tier:0}}
-function memberBadge(uid){return"";const s=seniority(uid);return `<span class="mbadge t${s.tier}" title="Membre Pass Néon">${s.label}</span>`}
+function memberBadge(uid){return crown(uid);const s=seniority(uid);return `<span class="mbadge t${s.tier}" title="Membre Pass Néon">${s.label}</span>`}
 function pseudoStyle(uid){const c=colors[uid];return c&&COLORS[c]?` style="color:${COLORS[c][1]};text-shadow:0 0 10px ${COLORS[c][1]}80"`:""}
 
 /* ---- statistiques détaillées (graphique de progression) ---- */
@@ -1608,11 +1614,13 @@ async function renderLeague(){
 /* ================= tabs ================= */
 function showTab(id){
   profileUid=null;
+  {const m=/^i-([A-Za-z0-9]{6,16})$/.exec(id);if(m){lsSet("wur_invite",m[1].toUpperCase());id="defis";try{history.replaceState(null,"",location.pathname+location.search+"#defis")}catch(e){}if(live)useInvite()}}
   if(/^p-[0-9a-f-]{36}$/.test(id)){profileUid=id.slice(2);id="profil"}
   if(/^c-[a-z0-9-]{2,60}$/.test(id)){rankCid=id.slice(2);id="classement";renderRanking()}
   if(/^l-[A-Za-z0-9]{6}$/.test(id)){leagueCode=id.slice(2).toUpperCase();id="ligue";renderLeague()}
-  if(!["defis","records","aura","shorts","profil","legal","classement","ligue"].includes(id))id="defis";
+  if(!["defis","records","aura","shorts","profil","legal","classement","garage","ligue"].includes(id))id="defis";
   if(id==="aura")renderAura();
+  if(id==="garage")renderGarage();
   if(id==="membre")renderPass();
   if(id==="profil")renderProfile();
   currentTab=id; if(statVisit&&id!==statLastTab)track("tab",{c:id}); statLastTab=id; if(id!=="classement")renderComments(null);
@@ -1760,24 +1768,24 @@ function openArena(cid){
   if(c.kind==="vip"&&!isMember()){showLimit(c,"vip");return}
   if(c.kind==="web")GAMES[c.game||cid](c); else camIntro(c);
 }
-function closeArena(){clearGame();arena.hidden=true;document.body.style.overflow=""}
+function closeArena(){ghostSel=null;clearGame();arena.hidden=true;document.body.style.overflow=""}
 $("arenaClose").onclick=closeArena;
 function remaining(cid){return isAdmin?Infinity:Math.max(0,LIMIT-((usage[cid]||{}).started||0))}
 function renderCoins(){const el=$("coinCount");if(el)el.textContent=String(coins);const p=$("coinPill");if(p)p.hidden=!live}
 function remainingText(cid){const r=remaining(cid);return r===Infinity?"Essais illimités (administrateur)":`Essais officiels restants aujourd'hui : ${r}/${LIMIT}`}
 function showLimit(c,reason){
   clearGame(); track("limit",{c:c.id});
-  const web=c.kind==="web", can=coins>=COIN_PRICE;
+  const web=c.kind==="web", bon=daily?daily.bonus:0, can=bon>0||coins>=COIN_PRICE;
   stage.innerHTML=`<div class="result"><span class="eyebrow">Plus d'essais aujourd'hui</span><h2>Tu as utilisé tes ${LIMIT} essais sur « ${esc(c.name)} »</h2>
      <p class="hint">Tes essais gratuits reviennent demain à minuit. Avec tes pièces, tu peux rejouer tout de suite.</p>
      <p class="coinline big"><span class="coin-ic" aria-hidden="true"></span><span>Mes pièces :</span> <b class="num">${coins}</b></p>
-     ${can?"":`<p class="msg">Il te faut ${COIN_PRICE} pièces pour un essai en plus. Bats des records pour en gagner : +10 pour un record du site, +2 pour ton record perso.</p>`}
-     <div class="row">${can?`<button class="btn solid gold" id="buyBtn">1 essai en plus · ${COIN_PRICE} pièces</button>`:""}${web?`<button class="btn" id="pracBtn">S'entraîner sans enregistrer</button>`:""}</div></div>`;
+     ${bon>0?`<p class="msg good"><span>Essais bonus :</span> <b class="num">${bon}</b></p>`:""}${can?"":`<p class="msg">Il te faut ${COIN_PRICE} pièces pour un essai en plus. Bats des records pour en gagner : +10 pour un record du site, +2 pour ton record perso.</p>`}
+     <div class="row">${can?`<button class="btn solid gold" id="buyBtn">${bon>0?"Utiliser 1 essai bonus":`1 essai en plus · ${COIN_PRICE} pièces`}</button>`:""}${daily?`<button class="btn" type="button" data-invite="1">Inviter un ami : +5 essais</button>`:""}${web?`<button class="btn" id="pracBtn">S'entraîner sans enregistrer</button>`:""}</div></div>`;
   const pb=$("pracBtn"); if(pb)pb.onclick=()=>{practice=true;introSkip=true;GAMES[c.game||c.id](c)};
   const bb=$("buyBtn"); if(bb)bb.onclick=async()=>{bb.disabled=true;
     const r=await DB.startAttempt(c.id,true);
     if(!r.ok){if(r.reason==="coins"){toast("Pas assez de pièces.");showLimit(c,"limit")}else bb.disabled=false;return}
-    prepaid=c.id; toast(`Essai acheté : il te reste ${coins} pièces`);
+    prepaid=c.id; toast(r.used==="bonus"?`Essai bonus utilisé : il t'en reste ${r.bonus}`:`Essai acheté : il te reste ${coins} pièces`);
     if(web)GAMES[c.game||c.id](c); else camIntro(c)};
 }
 function intro(c,startLabel,onStart){
@@ -1798,7 +1806,7 @@ function intro(c,startLabel,onStart){
     const r=await DB.startAttempt(c.id); if(!r.ok){if(r.reason!=="error")showLimit(c,r.reason);else bt.disabled=false;return}
     practice=false; onStart()};
   const pb=$("pracBtn"); if(pb)pb.onclick=e=>{e.stopPropagation();practice=true;onStart()};
-  $("startBtn").focus();
+  $("startBtn").focus(); ghostPicker(c);
 }
 function confetti(cols){
   if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
@@ -1829,7 +1837,7 @@ function finish(c,v,extra){
     <div class="gart sm" aria-hidden="true"><span class="pglow"></span><span class="picon">${icon(c)}</span></div>
     <span class="gbadge">${k.isRec?"Nouveau record du site !":k.isPB?"Record personnel !":"Ton score"}</span>
     <div class="mega ${k.isRec?"gold":""}">${esc(c.fmt(v))}</div>
-    ${extra?`<p class="msg">${extra}</p>`:""}
+    ${extra?`<p class="msg">${extra}</p>`:""}${ghostExtra(c,v)}
     ${c.wr?`<p class="msg">${k.beatsWR?"Mieux que le record du monde officiel ! (non homologué)":"Record du monde : "+esc(c.fmt(c.wr.v))}</p>`:""}
     ${k.rec&&!k.isRec?`<p class="msg">Record du site : ${esc(c.fmt(k.rec.v))} par ${plink(k.rec)} · tu serais ${k.rank}<sup>e</sup></p>`:""}
     ${practice?"":pseudoField()}
@@ -2884,7 +2892,7 @@ function popDraw(g,p,x,y){const k=p.life>1?1+(p.life-1)*3:1;g.save();g.globalAlp
 function hudText(g,t,x,y,font,col,al){g.font=font;g.textAlign=al||"left";g.lineJoin="round";g.strokeStyle="rgba(8,3,22,.8)";g.lineWidth=3.5;g.strokeText(t,x,y);g.fillStyle=col;g.fillText(t,x,y)}
 
 /* ---------- la moto et son pilote (roue arrière en 0,0 ; roue avant en 46,0 ; y négatif = vers le haut) ---------- */
-function drawBike(g,o){
+function drawBike(g,o){const sk=o.skin||mySkin(),mc=MOTO_SKINS[sk.moto]||MOTO_SKINS.base,hc=HELMETS[sk.casque]||HELMETS.base;
   const HR=o.HR,ln=o.lean,t=o.t,limb=(p,w,c)=>{g.lineCap=g.lineJoin="round";for(const [lw,col] of [[w+2.2,"#0a0418"],[w,c]]){g.strokeStyle=col;g.lineWidth=lw;g.beginPath();for(let i=0;i<p.length;i+=2)i?g.lineTo(p[i],p[i+1]):g.moveTo(p[i],p[i+1]);g.stroke()}};
   const wheel=x=>{g.save();g.translate(x,0);g.fillStyle="#0d0819";g.beginPath();g.arc(0,0,HR,0,7);g.fill();g.rotate(o.spin);
     g.strokeStyle="#3a2d55";g.lineWidth=2.4;g.beginPath();for(let k=0;k<14;k++){const a=k*Math.PI/7,c=Math.cos(a),s=Math.sin(a);g.moveTo(c*(HR-2.4),s*(HR-2.4));g.lineTo(c*(HR+.5),s*(HR+.5))}g.stroke();
@@ -2892,20 +2900,22 @@ function drawBike(g,o){
     g.strokeStyle="#ffc94a";g.lineWidth=1.9;g.beginPath();g.arc(0,0,HR-3.8,0,7);g.stroke();g.rotate(-o.spin);
     g.strokeStyle="rgba(255,255,255,.35)";g.lineWidth=1.2;g.beginPath();g.arc(0,0,HR-1.3,3.6,5);g.stroke();g.fillStyle="#d9d2ea";g.beginPath();g.arc(0,0,2.7,0,7);g.fill();g.fillStyle="#4a3d66";g.beginPath();g.arc(0,0,1.2,0,7);g.fill();g.restore()};
   // faisceau du phare
-  g.globalCompositeOperation="lighter";const hl=g.createLinearGradient(42,0,175,0);hl.addColorStop(0,"rgba(255,244,200,.42)");hl.addColorStop(1,"rgba(255,244,200,0)");g.fillStyle=hl;poly(g,[43,-21,175,-52,175,24,43,-15]);g.fill();g.globalCompositeOperation="source-over";
+  g.globalCompositeOperation="lighter";const hl=g.createLinearGradient(42,0,175,0);hl.addColorStop(0,"rgba(255,244,200,.42)");hl.addColorStop(1,"rgba(255,244,200,0)");g.fillStyle=hl;poly(g,o.ghost?[0,0,0,0,0,0]:[43,-21,175,-52,175,24,43,-15]);g.fill();g.globalCompositeOperation="source-over";
   // flammes d'échappement
   if(o.turbo||o.gas){const n=o.turbo?30:11,f=n*(.75+Math.random()*.5);glow(g,-10-f*.4,-15,o.turbo?26:12,o.turbo?"#ff8a2b":"#ff5fd0",.9);g.fillStyle=o.turbo?"#ff7a2b":"#ff6bdc";poly(g,[-8,-18,-8-f,-15.5+Math.random()*2,-8,-12.5]);g.fill();g.fillStyle="#fff3c4";poly(g,[-8,-16.8,-8-f*.5,-15.2,-8,-13.7]);g.fill()}
   // bras oscillant, échappement, roues
   limb([0,0,19,-6],2.8,"#8d84a8");limb([22,-5,12,-9,2,-14,-7,-15],3.4,"#cfc8e2");wheel(0);wheel(46);limb([0,0,19,-6],1.6,"#b9b0d2");
   // fourche et garde-boue avant
   limb([46,0,37.5,-23],3,"#e6e0f5");g.strokeStyle="#ffc94a";g.lineWidth=2.4;g.beginPath();g.moveTo(42,-11);g.lineTo(38,-22);g.stroke();
-  g.strokeStyle="#0a0418";g.lineWidth=5;g.beginPath();g.arc(46,0,HR+3.4,3.75,5.5);g.stroke();g.strokeStyle="#ff4fd8";g.lineWidth=3;g.beginPath();g.arc(46,0,HR+3.4,3.75,5.5);g.stroke();
+  g.strokeStyle="#0a0418";g.lineWidth=5;g.beginPath();g.arc(46,0,HR+3.4,3.75,5.5);g.stroke();g.strokeStyle=mc[1];g.lineWidth=3;g.beginPath();g.arc(46,0,HR+3.4,3.75,5.5);g.stroke();
   // moteur
   g.fillStyle="#0a0418";poly(g,[13,-15,31,-16,34,-6,27,0,16,-1]);g.fill();const en=g.createLinearGradient(0,-15,0,0);en.addColorStop(0,"#8f86ad");en.addColorStop(1,"#3b3155");g.fillStyle=en;poly(g,[14.5,-14,30,-15,32.5,-6.5,26.5,-1.2,17,-2]);g.fill();
   g.strokeStyle="rgba(10,4,24,.75)";g.lineWidth=1;g.beginPath();for(let k=0;k<4;k++){g.moveTo(16,-12.5+k*2.2);g.lineTo(29,-13.2+k*2.2)}g.stroke();g.fillStyle="#ffc94a";g.beginPath();g.arc(22,-4,2.6,0,7);g.fill();
   // carénage : garde-boue arrière, selle, réservoir
   g.fillStyle="#0a0418";poly(g,[-12,-25,4,-22,20,-22.5,28,-27,38,-25,40,-19,31,-13,15,-13.5,3,-17]);g.fill();
-  const bd=g.createLinearGradient(0,-26,0,-13);bd.addColorStop(0,"#ff9aec");bd.addColorStop(.45,"#ff4fd8");bd.addColorStop(1,"#a3169a");g.fillStyle=bd;poly(g,[-10,-24,4,-20.6,19,-21,28,-25.5,37,-23.8,38.4,-19.4,30.4,-14.4,15.5,-14.8,4,-18]);g.fill();
+  const bd=g.createLinearGradient(0,-26,0,-13);bd.addColorStop(0,mc[0]);bd.addColorStop(.45,mc[1]);bd.addColorStop(1,mc[2]);g.fillStyle=bd;poly(g,[-10,-24,4,-20.6,19,-21,28,-25.5,37,-23.8,38.4,-19.4,30.4,-14.4,15.5,-14.8,4,-18]);g.fill();
+  if(sk.moto==="m-galaxie"){g.fillStyle="#fff";for(const [x,y,r] of [[-6,-22.4,.7],[2,-19.6,.6],[9,-18.6,.9],[16,-17.4,.6],[20,-19.8,.8],[35.5,-22.6,.7]]){g.beginPath();g.arc(x,y,r,0,7);g.fill()}}
+  if(sk.moto==="m-feu"){g.fillStyle="#ffe08a";poly(g,[38,-20,24,-23.5,27,-21,14,-20.5,18,-18.6,6,-18,20,-15.6,31,-15]);g.fill()}
   g.fillStyle="#fff";poly(g,[24,-21.5,36,-21.3,31,-16.4,26,-16]);g.fill();g.fillStyle="#5fd0ff";poly(g,[27,-20.4,34.4,-20.2,30.8,-17.2,28,-17]);g.fill();
   g.fillStyle="#1b0f33";poly(g,[1,-22.5,21,-23.2,20,-20.6,3,-19.8]);g.fill();
   g.fillStyle="#ff3355";g.fillRect(-11.5,-24.4,3,2.2);glow(g,-10,-23,o.brake?13:7,"#ff3355",o.brake?1:.6);
@@ -2918,27 +2928,29 @@ function drawBike(g,o){
   limb([33,-26,34.5,-31],2.2,"#b9b0d2");limb([sh[0],sh[1]+1,(sh[0]+hb[0])/2-1.4,-28.4,hb[0],hb[1]],3.8,"#5fd0ff");g.fillStyle="#ffc94a";g.beginPath();g.arc(hb[0],hb[1],2.5,0,7);g.fill();
   // foulard qui flotte + casque
   g.strokeStyle="#ffc94a";g.lineWidth=2.6;g.beginPath();g.moveTo(hx-5,hy+6);g.quadraticCurveTo(hx-13,hy+4+Math.sin(t*14)*3,hx-20-o.vel*.006,hy+5+Math.sin(t*14-1.6)*5);g.stroke();
-  g.fillStyle="#0a0418";g.beginPath();g.arc(hx,hy,9.4,0,7);g.fill();const hm=g.createRadialGradient(hx-3,hy-4,1,hx,hy,9);hm.addColorStop(0,"#e4fbff");hm.addColorStop(.4,"#5fd0ff");hm.addColorStop(1,"#1c6fc0");g.fillStyle=hm;g.beginPath();g.arc(hx,hy,8.2,0,7);g.fill();
+  g.fillStyle="#0a0418";g.beginPath();g.arc(hx,hy,9.4,0,7);g.fill();const hm=g.createRadialGradient(hx-3,hy-4,1,hx,hy,9);hm.addColorStop(0,hc[0]);hm.addColorStop(.4,hc[1]);hm.addColorStop(1,hc[2]);g.fillStyle=hm;g.beginPath();g.arc(hx,hy,8.2,0,7);g.fill();
   g.fillStyle="#0a0418";poly(g,[hx+1,hy-4.6,hx+14,hy-6.4,hx+8.4,hy-2.4]);g.fill();g.fillStyle="#ff4fd8";poly(g,[hx+1,hy-5,hx+12,hy-6.6,hx+7.6,hy-3.4]);g.fill();
   g.fillStyle="#160a2b";poly(g,[hx+1.5,hy-3.2,hx+8.4,hy-2.4,hx+8.2,hy+2.2,hx+2,hy+2.6]);g.fill();g.fillStyle="#ffd36b";poly(g,[hx+2.6,hy-2.2,hx+7.6,hy-1.7,hx+7.4,hy+.2,hx+3,hy+.2]);g.fill();
+  if(sk.casque==="c-cornes"){g.fillStyle="#fff3dc";g.strokeStyle="#0a0418";g.lineWidth=1;for(const [x,d] of [[-5,-1],[3,1]]){g.beginPath();g.moveTo(hx+x-d*2,hy-6.5);g.quadraticCurveTo(hx+x+d*1.5,hy-12,hx+x+d*5,hy-15);g.quadraticCurveTo(hx+x+d*4.5,hy-9,hx+x+d*2.4,hy-6);g.closePath();g.fill();g.stroke()}}
+  if(sk.casque==="c-couronne"){g.fillStyle="#ffd45a";g.strokeStyle="#7a4a00";g.lineWidth=1;poly(g,[hx-7.5,hy-6,hx-8.5,hy-15,hx-4,hy-11,hx-.5,hy-16.5,hx+3,hy-11,hx+7.5,hy-15,hx+6.5,hy-6]);g.fill();g.stroke();g.fillStyle="#ff4fd8";g.beginPath();g.arc(hx-.5,hy-8.6,1.5,0,7);g.fill();glow(g,hx,hy-11,16,"#ffc94a",.5)}
   g.lineCap="butt";g.lineJoin="miter"}
 
 /* ---------- la voiture de drift, vue de dessus (avant vers la droite) ---------- */
-function drawRacer(g,o){
+function drawRacer(g,o){const cs=CAR_SKINS[(o.skin||mySkin()).voiture]||CAR_SKINS.base;
   g.save();g.scale(1.12,1.12);
-  g.globalCompositeOperation="lighter";const cone=g.createRadialGradient(20,0,4,30,0,165);cone.addColorStop(0,"rgba(255,246,205,.5)");cone.addColorStop(1,"rgba(255,246,205,0)");g.fillStyle=cone;for(const s of [-1,1]){poly(g,[18,s*6.5,170,s*6.5-34,170,s*6.5+34]);g.fill()}g.globalCompositeOperation="source-over";
-  glow(g,0,0,38,o.hot?"#ff9a3d":"#ff4fd8",.75);g.fillStyle="rgba(0,0,0,.5)";rr(g,-19,-8,42,20,7);g.fill();
+  g.globalCompositeOperation="lighter";const cone=g.createRadialGradient(20,0,4,30,0,165);cone.addColorStop(0,"rgba(255,246,205,.5)");cone.addColorStop(1,"rgba(255,246,205,0)");g.fillStyle=cone;for(const s of [-1,1]){poly(g,o.ghost?[0,0,0,0,0,0]:[18,s*6.5,170,s*6.5-34,170,s*6.5+34]);g.fill()}g.globalCompositeOperation="source-over";
+  glow(g,0,0,38,o.hot?"#ff9a3d":cs.s,.75);g.fillStyle="rgba(0,0,0,.5)";rr(g,-19,-8,42,20,7);g.fill();
   if(o.boost)for(const s of [-1,1]){const f=20+Math.random()*16;glow(g,-26,s*4.5,17,"#ff8a2b",.95);g.fillStyle="#ff7a2b";poly(g,[-20,s*4.5-2.8,-20-f,s*4.5,-20,s*4.5+2.8]);g.fill();g.fillStyle="#d9f4ff";poly(g,[-20,s*4.5-1.5,-20-f*.5,s*4.5,-20,s*4.5+1.5]);g.fill()}
   // roues (celles de devant tournent)
   for(const s of [-1,1]){g.fillStyle="#07040f";rr(g,-16,s*9.2-2.2,9,4.4,1.4);g.fill();g.save();g.translate(12.5,s*9);g.rotate(o.steer*.5);rr(g,-4.5,-2.2,9,4.4,1.4);g.fill();g.restore()}
   const body=e=>{g.beginPath();g.moveTo(-20.5-e,-6);g.quadraticCurveTo(-20.5-e,-9.8-e,-16,-9.9-e);g.lineTo(-8,-9.7-e);g.quadraticCurveTo(2,-7.9-e,9,-9.3-e);g.quadraticCurveTo(19,-9-e,21+e,-4);g.quadraticCurveTo(22.4+e,0,21+e,4);g.quadraticCurveTo(19,9+e,9,9.3+e);g.quadraticCurveTo(2,7.9+e,-8,9.7+e);g.lineTo(-16,9.9+e);g.quadraticCurveTo(-20.5-e,9.8+e,-20.5-e,6);g.closePath()};
-  body(1.2);g.fillStyle="#060212";g.fill();const m=g.createLinearGradient(0,-10,0,10);m.addColorStop(0,"#0f62b8");m.addColorStop(.28,"#4cc6ff");m.addColorStop(.5,"#a9ecff");m.addColorStop(.72,"#4cc6ff");m.addColorStop(1,"#0f62b8");body(0);g.fillStyle=m;g.fill();
-  g.fillStyle="#ff4fd8";g.fillRect(-20,-2.6,41,2);g.fillRect(-20,.6,41,2);g.strokeStyle="rgba(6,2,18,.4)";g.lineWidth=.8;g.beginPath();g.moveTo(11,-8);g.quadraticCurveTo(16,-6,20,-5.4);g.moveTo(11,8);g.quadraticCurveTo(16,6,20,5.4);g.moveTo(13,-4.6);g.lineTo(17,-4.2);g.moveTo(13,4.6);g.lineTo(17,4.2);g.stroke();
+  body(1.2);g.fillStyle="#060212";g.fill();const m=g.createLinearGradient(0,-10,0,10);m.addColorStop(0,cs.b[0]);m.addColorStop(.28,cs.b[1]);m.addColorStop(.5,cs.b[2]);m.addColorStop(.72,cs.b[1]);m.addColorStop(1,cs.b[0]);body(0);g.fillStyle=m;g.fill();
+  g.fillStyle=cs.s;g.fillRect(-20,-2.6,41,2);g.fillRect(-20,.6,41,2);g.strokeStyle="rgba(6,2,18,.4)";g.lineWidth=.8;g.beginPath();g.moveTo(11,-8);g.quadraticCurveTo(16,-6,20,-5.4);g.moveTo(11,8);g.quadraticCurveTo(16,6,20,5.4);g.moveTo(13,-4.6);g.lineTo(17,-4.2);g.moveTo(13,4.6);g.lineTo(17,4.2);g.stroke();
   // vitres et toit
   g.fillStyle="#0b0720";poly(g,[3,-6.6,10,-7.4,11.6,0,10,7.4,3,6.6]);g.fill();poly(g,[-8,-6.3,-13.5,-6.9,-14.4,0,-13.5,6.9,-8,6.3]);g.fill();poly(g,[-8,-7.6,4,-7.4,3,-6.6,-8,-6.6]);g.fill();poly(g,[-8,7.6,4,7.4,3,6.6,-8,6.6]);g.fill();
-  g.fillStyle="rgba(150,220,255,.55)";poly(g,[4.4,-5.4,8.6,-6,9.6,-2.6,4.8,-1.6]);g.fill();const rf=g.createLinearGradient(0,-6,0,6);rf.addColorStop(0,"#1c7ed0");rf.addColorStop(.5,"#7fdcff");rf.addColorStop(1,"#1c7ed0");g.fillStyle=rf;rr(g,-8.6,-6.1,12,12.2,2.6);g.fill();g.fillStyle="#ff4fd8";g.fillRect(-8.4,-2.6,11.4,2);g.fillRect(-8.4,.6,11.4,2);
+  g.fillStyle="rgba(150,220,255,.55)";poly(g,[4.4,-5.4,8.6,-6,9.6,-2.6,4.8,-1.6]);g.fill();const rf=g.createLinearGradient(0,-6,0,6);rf.addColorStop(0,cs.r[0]);rf.addColorStop(.5,cs.r[1]);rf.addColorStop(1,cs.r[0]);g.fillStyle=rf;rr(g,-8.6,-6.1,12,12.2,2.6);g.fill();g.fillStyle=cs.s;g.fillRect(-8.4,-2.6,11.4,2);g.fillRect(-8.4,.6,11.4,2);
   // rétroviseurs, aileron, feux
-  g.fillStyle="#1c7ed0";g.fillRect(5,-11,2.6,2.4);g.fillRect(5,8.6,2.6,2.4);g.fillStyle="#060212";rr(g,-23.6,-10.6,4.6,21.2,1.4);g.fill();g.fillStyle="#ff4fd8";rr(g,-22.8,-9.8,2.6,19.6,1);g.fill();
+  g.fillStyle=cs.r[0];g.fillRect(5,-11,2.6,2.4);g.fillRect(5,8.6,2.6,2.4);g.fillStyle="#060212";rr(g,-23.6,-10.6,4.6,21.2,1.4);g.fill();g.fillStyle=cs.s;rr(g,-22.8,-9.8,2.6,19.6,1);g.fill();
   for(const s of [-1,1]){g.fillStyle="#fffbe0";g.beginPath();g.ellipse(19.2,s*6.2,2.2,1.7,s*.5,0,7);g.fill();glow(g,20,s*6.2,9,"#fff0b0",.9);g.fillStyle="#ff2f4f";g.fillRect(-19.4,s*7-1.7,2.2,3.4);glow(g,-20,s*7,o.brake?17:8,"#ff2f4f",o.brake?1:.6)}
   g.restore()}
 
@@ -2998,27 +3010,27 @@ function runMoto(c){
   stage.innerHTML=`<div class="msg"><span class="mega num" id="mm" style="font-size:34px">0</span> points · <span class="num" id="md">0</span> m · saltos <span class="num" id="mf">0</span></div>
     ${gameCanvas(W,H,"max-height:56vh")}${holdPad([["l","◀","Freiner / backflip en l'air"],["r","▶","Accélérer / frontflip en l'air"]])}
     <p class="msg">▶ (ou flèche droite) : accélérer, et en l'air tourner en avant (frontflip). ◀ (ou flèche gauche) : freiner, et en l'air tourner en arrière (backflip). Prends les grands tremplins à fond pour voler au-dessus des trous, enchaîne plusieurs flips dans un même saut pour un énorme bonus, et retombe sur les deux roues pour un atterrissage parfait !</p>`;
-  const cv=$("cv"),g=gctx(cv),keys={};
+  const cv=$("cv"),g=gctx(cv),keys={},GH=ghostFor(c),seed=GH?GH.seed:newSeed(),RND=seeded(seed),rec=ghostRec();let gT=0,trT=0;lastRun=null;
   bindHold(keys,{ArrowRight:"r",KeyD:"r",ArrowUp:"r",ArrowLeft:"l",KeyA:"l",KeyQ:"l",ArrowDown:"l"});
   // terrain : une hauteur tous les SEG pixels (NaN = trou), pièces et turbos
   const gr=[],coins=[],pads=[];for(let i=0;i<26;i++)gr.push(0);
   const lastY=()=>{for(let i=gr.length-1;i>=0;i--)if(!isNaN(gr[i]))return gr[i];return 0};
   const rowCoins=(i0,n,lift)=>{for(let k=0;k<n;k++){const i=i0+k;if(!isNaN(gr[i]))coins.push({x:i*SEG+SEG/2,y:gr[i]-(lift||38)})}};
-  const gen=()=>{const d=Math.min(1,gr.length/1400),b=lastY(),t=Math.random(),start=gr.length;
+  const gen=()=>{const d=Math.min(1,gr.length/1400),b=lastY(),t=RND(),start=gr.length;
     if(gr.length>50&&t<.2){// grand saut : turbo, grande descente pour prendre de la vitesse, tremplin, trou, longue réception en pente
       pads.push({x:(start+1)*SEG,used:false});for(let i=1;i<=2;i++)gr.push(b);
-      const dn=170+Math.random()*40;for(let i=1;i<=18;i++)gr.push(b+dn*(1-Math.cos(Math.PI*i/18))/2);for(let i=0;i<3;i++)gr.push(b+dn);
-      const kick=50+Math.random()*15;for(let i=1;i<=7;i++)gr.push(b+dn-kick*(i/7)*(i/7));const lip=b+dn-kick,top=gr.length,gap=5+(d*2|0);for(let i=0;i<gap;i++)gr.push(NaN);
-      const l0=lip+45,drop=420+Math.random()*120;for(let i=0;i<28;i++)gr.push(l0+drop*Math.pow(i/28,1.1));for(let i=1;i<=6;i++)gr.push(l0+drop+i*2);
+      const dn=170+RND()*40;for(let i=1;i<=18;i++)gr.push(b+dn*(1-Math.cos(Math.PI*i/18))/2);for(let i=0;i<3;i++)gr.push(b+dn);
+      const kick=50+RND()*15;for(let i=1;i<=7;i++)gr.push(b+dn-kick*(i/7)*(i/7));const lip=b+dn-kick,top=gr.length,gap=5+(d*2|0);for(let i=0;i<gap;i++)gr.push(NaN);
+      const l0=lip+45,drop=420+RND()*120;for(let i=0;i<28;i++)gr.push(l0+drop*Math.pow(i/28,1.1));for(let i=1;i<=6;i++)gr.push(l0+drop+i*2);
       for(let k=0;k<gap+8;k++){const f=(k+.5)/(gap+8);coins.push({x:(top+k)*SEG+SEG/2,y:lip-90-Math.sin(f*Math.PI)*90+f*f*drop*.45})}}
-    else if(t<.36){const n=8+Math.random()*10|0,a=(25+Math.random()*55*(.6+d))*(Math.random()<.6?-1:1);for(let i=1;i<=n;i++)gr.push(b+a*Math.sin(Math.PI*i/n));if(Math.random()<.6)rowCoins(start+2,Math.min(5,n-3),44)}
-    else if(t<.62){const n=5+Math.random()*3|0,rise=55+Math.random()*45+60*d;if(Math.random()<.5)pads.push({x:(start+1)*SEG,used:false});
+    else if(t<.36){const n=8+RND()*10|0,a=(25+RND()*55*(.6+d))*(RND()<.6?-1:1);for(let i=1;i<=n;i++)gr.push(b+a*Math.sin(Math.PI*i/n));if(RND()<.6)rowCoins(start+2,Math.min(5,n-3),44)}
+    else if(t<.62){const n=5+RND()*3|0,rise=55+RND()*45+60*d;if(RND()<.5)pads.push({x:(start+1)*SEG,used:false});
       for(let i=1;i<=n;i++)gr.push(b-rise*i/n);
-      const top=gr.length,gap=3+Math.round(Math.random()*2+d*4);for(let i=0;i<gap;i++)gr.push(NaN);
-      const land=b-rise*.35+Math.random()*30;for(let i=0;i<8;i++)gr.push(land+i*5);
+      const top=gr.length,gap=3+Math.round(RND()*2+d*4);for(let i=0;i<gap;i++)gr.push(NaN);
+      const land=b-rise*.35+RND()*30;for(let i=0;i<8;i++)gr.push(land+i*5);
       for(let k=0;k<gap;k++){const f=(k+.5)/gap;coins.push({x:(top+k)*SEG+SEG/2,y:b-rise-60-Math.sin(f*Math.PI)*60})}}
     else if(t<.74){for(let i=1;i<=10;i++)gr.push(b+(i%2?-(8+d*14):0))}
-    else{const dy=(Math.random()-.45)*(110+80*d),n=10;for(let i=1;i<=n;i++)gr.push(b+dy*i/n);if(Math.random()<.35)pads.push({x:(start+2)*SEG,used:false});else rowCoins(start+3,5,36)}};
+    else{const dy=(RND()-.45)*(110+80*d),n=10;for(let i=1;i<=n;i++)gr.push(b+dy*i/n);if(RND()<.35)pads.push({x:(start+2)*SEG,used:false});else rowCoins(start+3,5,36)}};
   // adoucit les creux en V au début de chaque morceau (sinon la moto s'y coince ou s'y écrase)
   const smooth=s0=>{for(let p=0;p<3;p++)for(let i=Math.max(1,s0-3);i<=Math.min(gr.length-2,s0+3);i++){const a=gr[i-1],b=gr[i],c2=gr[i+1];if(!isNaN(a)&&!isNaN(b)&&!isNaN(c2))gr[i]=(a+2*b+c2)/4}};
   const need=i=>{while(gr.length<i+3){const s0=gr.length;gen();smooth(s0)}};
@@ -3039,7 +3051,7 @@ function runMoto(c){
   const groundAt=x=>{const i=Math.floor(x/SEG);need(i+2);const a=gr[i],b=gr[i+1];if(isNaN(a)||isNaN(b))return NaN;return a+(b-a)*(x/SEG-i)};
   const total=()=>Math.floor((maxX-70)/30)+bonus;
   const crash=why=>{if(over)return;over=true;shake=12;fx.burst(hd.x,hd.y,30,320,"#ff4fd8",.8,3);fx.burst(hd.x,hd.y,16,200,"#5fd0ff",.7,2.5);stage.classList.add("flash");if(ac())tone(110,.25,null,"sawtooth",.15);
-    $("mm").parentElement.insertAdjacentHTML("beforeend",` · <b style="color:var(--bad)">${TT(why)}</b>`);later(()=>finish(c,total()),1100)};
+    $("mm").parentElement.insertAdjacentHTML("beforeend",` · <b style="color:var(--bad)">${TT(why)}</b>`);lastRun={c:c.id,v:total(),seed,data:rec.data,gh:GH};later(()=>finish(c,total()),1100)};
   const physics=()=>{
     for(const p of [rw,fw,hd]){const vx=(p.x-p.px)*.9995,vy=(p.y-p.py)*.9995;p.px=p.x;p.py=p.y;p.x+=vx;p.y+=vy+GRAV*STEP*STEP}
     for(let k=0;k<5;k++){cons(rw,fw,L);cons(rw,hd,LH);cons(fw,hd,LH)}
@@ -3068,6 +3080,7 @@ function runMoto(c){
       for(const k of coins){if(!k.t&&Math.hypot(k.x-(rw.x+fw.x)/2,k.y-(rw.y+fw.y)/2+10)<30){k.t=1;bonus+=10;coinN++;fx.burst(k.x,k.y,10,160,"#ffc94a",.4,2.5);popText(pops,"+10",k.x,k.y-14);if(ac())tone(1175+Math.random()*200,.05,null,"square",.05)}}
       for(const p of pads){if(!p.used&&ground&&Math.abs(rw.x-p.x-SEG)<SEG*1.2){p.used=true;turbo=1.3;bonus+=10;popText(pops,TT("TURBO !"),rw.x,rw.y-70,"#ffc94a");shake=5;if(ac())tone(440,.25,null,"sawtooth",.1)}}}
     if(!over&&(keys.r||turbo>0)&&ground&&go&&Math.random()<.8)fx.add(rw.x-6,rw.y+HR-3,-80-Math.random()*90,-20-Math.random()*60,.45,turbo>0?"rgba(255,201,74,.7)":"rgba(190,160,255,.55)",3);
+    if(!over&&go){gT+=dt;rec.tick(dt,rw.x,rw.y,Math.atan2(fw.y-rw.y,fw.x-rw.x),total());trT+=dt;const sk=mySkin();if(sk.trainee&&Math.hypot(rw.x-rw.px,rw.y-rw.py)/STEP>70)addTrail(fx,sk.trainee,rw.x-10,rw.y-12,0,0,trT)}
     if(!over){maxX=Math.max(maxX,rw.x);const m=Math.floor((maxX-70)/30);$("md").textContent=m;$("mm").textContent=total()}
     spin+=(Math.hypot(rw.x-rw.px,rw.y-rw.py))/HR;
     const vel=Math.hypot(rw.x-rw.px,rw.y-rw.py)/STEP;
@@ -3119,12 +3132,13 @@ function runMoto(c){
     {const mx=(rw.x+fw.x)/2,gy=groundAt(mx);if(!isNaN(gy)){const h=Math.max(0,gy-(rw.y+fw.y)/2-HR),k=Math.max(0,1-h/320);g.fillStyle=`rgba(4,0,14,${.5*k})`;g.beginPath();g.ellipse(mx-sx,gy-sy+1,34*(.55+.45*k),5*k+1,0,0,7);g.fill()}}
     fx.draw(g,dt,sx,sy,500);
     leanV+=(((keys.r?1:0)-(keys.l?1:0))-leanV)*Math.min(1,dt*9);
+    const gp=GH?GH.pose(gT):null;if(gp&&gp.x-sx>-90&&gp.x-sx<W+60)drawGhost(g,gp.x-sx,gp.y-sy,gp.a,ghostName(GH),q=>drawBike(q,{ghost:1,HR,lean:0,t:T,spin:gp.x/HR,vel:200,skin:GH.skin}));
     g.save();g.translate(rw.x-sx,rw.y-sy);g.rotate(Math.atan2(fw.y-rw.y,fw.x-rw.x));drawBike(g,{HR,lean:leanV,t:T,spin,turbo:turbo>0&&!over,gas:keys.r&&ground&&!over,brake:keys.l&&ground,vel});g.restore();
     vignette(g,W,H,.8);
     drawPops(g,pops,dt,sx,sy);
     if(!ground&&!over&&Math.abs(acc)>.9){const deg=Math.round(Math.abs(acc)*180/Math.PI),col=acc<0?"#ffc94a":"#5fd0ff",a0=-Math.PI/2;glow(g,W/2,76,64,col,.35);g.lineWidth=6;g.strokeStyle="rgba(255,255,255,.16)";g.beginPath();g.arc(W/2,76,28,0,7);g.stroke();g.strokeStyle=col;g.beginPath();g.arc(W/2,76,28,a0,a0+acc%(Math.PI*2),acc<0);g.stroke();
       hudText(g,deg+"°",W/2,81,"800 15px Chakra Petch, sans-serif","#fff","center");hudText(g,acc<0?"BACKFLIP":"FRONTFLIP",W/2,126,"800 19px Chakra Petch, sans-serif",col,"center")}
-    drawBest(g,c,best,10,18);if(turbo>0){hudText(g,TT("TURBO !"),W-12,20,"800 15px Chakra Petch, sans-serif","#ffc94a","right");g.fillStyle="rgba(8,3,22,.7)";rr(g,W-92,27,80,6,3);g.fill();g.fillStyle="#ffc94a";rr(g,W-92,27,Math.max(4,80*Math.min(1,turbo/1.3)),6,3);g.fill()}
+    drawBest(g,c,best,10,18);if(gp){const ah=Math.round((rw.x-gp.x)/30);hudText(g,`👻 ${ghostName(GH)} : ${gp.s}`,10,36,"700 12px Chakra Petch, sans-serif","#d9f4ff");hudText(g,(ah>=0?"+":"")+ah+" m",10,53,"800 13px Chakra Petch, sans-serif",ah>=0?"#5ee6a8":"#ff6b8a")}if(turbo>0){hudText(g,TT("TURBO !"),W-12,20,"800 15px Chakra Petch, sans-serif","#ffc94a","right");g.fillStyle="rgba(8,3,22,.7)";rr(g,W-92,27,80,6,3);g.fill();g.fillStyle="#ffc94a";rr(g,W-92,27,Math.max(4,80*Math.min(1,turbo/1.3)),6,3);g.fill()}
   });
 }
 
@@ -3406,7 +3420,7 @@ function runDrift(c){
   stage.innerHTML=`<div class="msg"><span class="mega num" id="dp" style="font-size:34px">0</span> points · <span class="num" id="dt2">60</span> s · drift <span class="num" id="dm">×1</span></div>
     ${gameCanvas(W,H,"max-height:56vh")}${holdPad([["l","◀","Tourner à gauche"],["n","🔥","Nitro"],["b","■","Freiner"],["r","▶","Tourner à droite"]])}
     <p class="msg">La voiture accélère toute seule. ◀ ▶ (ou les flèches) pour tourner : prends les virages en glissant pour enchaîner les drifts et faire monter le multiplicateur. Les drifts remplissent la nitro : 🔥 (ou flèche haut) pour foncer. Évite les plots, ramasse les pièces, bats ton meilleur tour. 60 secondes !</p>`;
-  const cv=$("cv"),g=gctx(cv),keys={};bindHold(keys,{ArrowLeft:"l",KeyA:"l",KeyQ:"l",ArrowRight:"r",KeyD:"r",ArrowDown:"b",KeyS:"b",Space:"b",ArrowUp:"n",KeyW:"n",KeyZ:"n"});
+  const cv=$("cv"),g=gctx(cv),keys={},GH=ghostFor(c),rec=ghostRec();let trT=0;lastRun=null;bindHold(keys,{ArrowLeft:"l",KeyA:"l",KeyQ:"l",ArrowRight:"r",KeyD:"r",ArrowDown:"b",KeyS:"b",Space:"b",ArrowUp:"n",KeyW:"n",KeyZ:"n"});
   // circuit : boucle lissée (Catmull-Rom)
   const C=[[0,0],[420,-60],[760,40],[900,320],[760,560],[980,820],[760,1080],[380,1000],[240,760],[-60,860],[-280,600],[-180,300]];
   const pts=[];for(let i=0;i<C.length;i++){const p0=C[(i-1+C.length)%C.length],p1=C[i],p2=C[(i+1)%C.length],p3=C[(i+2)%C.length];
@@ -3419,7 +3433,7 @@ function runDrift(c){
   const s0=pts[0],s1=pts[1];const car={x:s0[0],y:s0[1],a:Math.atan2(s1[1]-s0[1],s1[0]-s0[0]),vx:0,vy:0};
   let t=0,pts2=0,chain=0,mult=1,driftT=0,calm=0,over=false,go=false,lastIdx=0,laps=0,camX=car.x,camY=car.y,camA=car.a,nitro=30,lapT=0,bestLap=null;const marks=[],pops=[],smoke=makeParts();
   const end=()=>{if(over)return;over=true;const fin=Math.round(pts2+chain*mult);pts2=fin;chain=0;$("dp").textContent=fin;if(ac())tone(880,.25,null,"triangle",.14);
-    $("dp").parentElement.insertAdjacentHTML("beforeend",` · <b style="color:var(--good)">${TT("Temps écoulé !")}</b>`);later(()=>finish(c,fin),1100)};
+    $("dp").parentElement.insertAdjacentHTML("beforeend",` · <b style="color:var(--good)">${TT("Temps écoulé !")}</b>`);lastRun={c:c.id,v:fin,seed:0,data:rec.data,gh:GH};later(()=>finish(c,fin),1100)};
   const bank=()=>{if(chain>0){const v=Math.round(chain*mult);pts2+=v;popText(pops,"+"+v+(mult>1?" (×"+mult.toFixed(1)+")":""),car.x,car.y-30,"#ffc94a");if(ac())tone(660+mult*60,.1,null,"triangle",.1)}chain=0;mult=1;driftT=0};
   // décor de la ville (placé une fois, loin de la route : aucun effet sur la course)
   const TP=new Path2D(),TP2=new Path2D();pts.forEach((p,i)=>{if(i){TP.lineTo(p[0],p[1]);TP2.lineTo(p[0]*2,p[1]*2)}else{TP.moveTo(p[0],p[1]);TP2.moveTo(p[0]*2,p[1]*2)}});TP.closePath();TP2.closePath();
@@ -3465,6 +3479,7 @@ function runDrift(c){
       if(n.i<lastIdx-pts.length/2){laps++;pts2+=200;const rec=bestLap==null||lapT<bestLap;if(rec&&bestLap!=null){pts2+=100;popText(pops,TT("Meilleur tour")+" ! +100",car.x,car.y-70,"#ff4fd8")}
         if(rec)bestLap=lapT;lapT=0;popText(pops,TT("Tour")+" "+laps+" ! +200",car.x,car.y-50,"#5fd0ff");placeCoins();cones.forEach(k=>{if(k.hit){k.hit=0;k.vx=k.vy=0}})}lastIdx=n.i;
       $("dp").textContent=Math.round(pts2+chain*mult);$("dm").textContent="×"+mult.toFixed(1).replace(".0","")}
+    if(!over&&go){rec.tick(dt,car.x,car.y,car.a,pts2+chain*mult);trT+=dt;const sk=mySkin();if(sk.trainee&&Math.hypot(car.vx,car.vy)>90)addTrail(smoke,sk.trainee,car.x-Math.cos(car.a)*22,car.y-Math.sin(car.a)*22,0,0,trT)}
     for(const m of marks)m.l-=dt;while(marks.length&&marks[0].l<=0)marks.shift();if(marks.length>600)marks.splice(0,marks.length-600);
     // caméra derrière la voiture : la route tourne, la voiture pointe toujours vers le haut (gauche = gauche)
     camX+=(car.x+car.vx*.12-camX)*Math.min(1,dt*6);camY+=(car.y+car.vy*.12-camY)*Math.min(1,dt*6);
@@ -3487,6 +3502,7 @@ function runDrift(c){
     for(const k of cones){if(!near(k,460))continue;g.fillStyle="rgba(0,0,0,.4)";g.beginPath();g.ellipse(k.x+3,k.y+3,10,9,0,0,7);g.fill();g.save();g.translate(k.x,k.y);g.rotate(k.hit?T*9:-rot);g.fillStyle="#c9500c";rr(g,-9,-9,18,18,3);g.fill();g.fillStyle="#ff8a2b";g.beginPath();g.arc(0,0,7.4,0,7);g.fill();g.fillStyle="#fff";g.beginPath();g.arc(0,0,5.2,0,7);g.fill();g.fillStyle="#ff9f43";g.beginPath();g.arc(0,0,3.4,0,7);g.fill();g.fillStyle="#ffe0b8";g.beginPath();g.arc(-.8,-.8,1.4,0,7);g.fill();g.restore()}
     smoke.draw(g,dt);
     steerV+=(((keys.r?1:0)-(keys.l?1:0))-steerV)*Math.min(1,dt*12);
+    const gp=GH?GH.pose(t):null;if(gp&&near(gp,460)){drawGhost(g,gp.x,gp.y,gp.a,"",q=>drawRacer(q,{ghost:1,steer:0,skin:GH.skin}));g.save();g.translate(gp.x,gp.y);g.rotate(-rot);hudText(g,"👻 "+ghostName(GH),0,-34,"700 12px Chakra Petch, sans-serif","#d9f4ff","center");g.restore()}
     g.save();g.translate(car.x,car.y);g.rotate(car.a);drawRacer(g,{steer:steerV,brake:!!keys.b,boost:boostOn,hot:mult>=3});g.restore();
     // relief : arbres, lampadaires et immeubles penchent en s'éloignant de la caméra
     const up=(x,y,h)=>[x+(x-camX)*h,y+(y-camY)*h];
@@ -3518,8 +3534,169 @@ function runDrift(c){
       const f=mult>=5?1:(driftT%1.2)/1.2;g.fillStyle="rgba(8,3,22,.7)";rr(g,W/2-50,84,100,6,3);g.fill();g.fillStyle=col;rr(g,W/2-50,84,Math.max(4,100*f),6,3);g.fill()}
     hudText(g,TT("Tour")+" "+lapT.toFixed(1)+" s",W-12,20,"700 12px Chakra Petch, sans-serif","#fff","right");
     if(bestLap!=null)hudText(g,TT("Meilleur tour")+" "+bestLap.toFixed(1)+" s",W-12,37,"700 12px Chakra Petch, sans-serif","#5ee6a8","right");
-    drawBest(g,c,best,10,18);
+    drawBest(g,c,best,10,18);if(gp){const mine=Math.round(pts2+chain*mult);hudText(g,`👻 ${ghostName(GH)} : ${gp.s}`,W-12,54,"700 12px Chakra Petch, sans-serif",mine>=gp.s?"#5ee6a8":"#ff9fb4","right")}
   });
+}
+
+/* ================= tous les jours : défi du jour, série, missions, garage, fantômes, ligue, invitations, Record ultime ================= */
+const TIERS=[["Bronze","🥉"],["Argent","🥈"],["Or","🥇"]];
+const MOTO_SKINS={base:["#ff9aec","#ff4fd8","#a3169a"],"m-cyan":["#d2f7ff","#3fc8ff","#0b5fb0"],"m-feu":["#ffe08a","#ff6a2b","#a3140f"],"m-or":["#fff6cf","#ffc94a","#a86a08"],"m-galaxie":["#c8a4ff","#5b2bd6","#12063a"]};
+const CAR_SKINS={base:{b:["#0f62b8","#4cc6ff","#a9ecff"],r:["#1c7ed0","#7fdcff"],s:"#ff4fd8"},"v-rouge":{b:["#8e0f22","#ff3d55","#ffb0b8"],r:["#b5162d","#ff7a88"],s:"#ffffff"},"v-vert":{b:["#0c6b3f","#37e08b","#c2ffdf"],r:["#12874f","#7bf2b6"],s:"#10241a"},
+  "v-or":{b:["#9a6206","#ffc94a","#fff2c0"],r:["#b87a10","#ffe08a"],s:"#3a1d00"},"v-nuit":{b:["#0b0718","#2b2148","#6a5aa0"],r:["#120c26","#40336b"],s:"#b04cff"}};
+const HELMETS={base:["#e4fbff","#5fd0ff","#1c6fc0"],"c-vert":["#e2ffe9","#5ee6a8","#158a58"],"c-cornes":["#ffd0d0","#ff4f5e","#8c1020"],"c-couronne":["#fff8dc","#ffd45a","#b57a10"]};
+const SHOP={"m-cyan":["Éclair bleu"],"m-feu":["Flamme"],"m-or":["Or massif"],"m-galaxie":["Galaxie"],"v-rouge":["Bolide rouge"],"v-vert":["Vipère"],"v-or":["Lingot"],"v-nuit":["Nuit noire"],
+  "c-vert":["Casque vert"],"c-cornes":["Casque à cornes"],"c-couronne":["Couronne royale"],"t-etoiles":["Étincelles d'or"],"t-rose":["Traînée rose"],"t-arc":["Arc-en-ciel"]};
+const SHOP_SLOTS=[["moto","Motos","Moto de départ"],["voiture","Voitures","Voiture de départ"],["casque","Casques","Casque de départ"],["trainee","Traînées","Aucune traînée"]];
+const mySkin=()=>daily&&daily.garage||{};
+function crown(uid){return daily&&daily.ultimate[0]&&daily.ultimate[0].uid===uid?'<span class="crown notr" aria-hidden="true">👑</span>':""}
+async function loadDaily(force){
+  if(!live||!sb)return;
+  if(dailyBusy){await dailyBusy;if(!force&&!dailyForce)return}
+  if(!force&&!dailyForce&&Date.now()-dailyAt<90000)return;
+  dailyForce=false;dailyAt=Date.now();
+  dailyBusy=(async()=>{try{const {data,error}=await sb.rpc("daily_state");if(error)throw error;
+    if(data&&data.game){const was=crownUid();daily=data;dailyEnd=Date.now()+data.seconds_left*1000;if(was!==crownUid()&&typeof renderAll==="function"){pSig="";renderAll()}else renderDaily()}}
+    catch(e){console.warn("défi du jour :",e.message||e)}})();
+  await dailyBusy;dailyBusy=null;
+}
+const crownUid=()=>daily&&daily.ultimate[0]?daily.ultimate[0].uid:null;
+function dailyLeft(){const m=Math.max(0,Math.round((dailyEnd-Date.now())/60000)),h=Math.floor(m/60);return h?`Termine dans ${h} h ${m%60} min`:`Termine dans ${m} min`}
+setInterval(()=>{const el=$("dLeft");if(el&&daily)el.textContent=dailyLeft();if(daily&&live&&!document.hidden&&Date.now()>dailyEnd+3000)loadDaily()},30000);
+function missionLabel(m){
+  if(m.code==="parties")return "Enregistre 3 scores";if(m.code==="defi")return "Joue au défi du jour";if(m.code==="jeux")return "Joue à 3 jeux différents";
+  if(m.code==="perso")return "Bats un de tes records";if(m.code==="comment")return "Écris un commentaire sous un défi";
+  const c=CHM[m.c];if(!c)return "";return c.better==="low"?`${c.name} : fais ${c.fmt(m.target)} ou moins`:`${c.name} : atteins ${c.fmt(m.target)}`}
+const dRow=(r,val,cls)=>`<li class="${r.uid===myId?"me":""} ${cls||""}"><span class="rk num">${r.rank}</span><span class="nm">${plink(r)}</span><span class="num">${val}</span></li>`;
+function renderDaily(){
+  const b1=$("dailyBox"),b2=$("dailyBox2"),ub=$("ultBox");if(!b1||!b2)return;
+  if(!daily||!CHM[daily.game]){b1.hidden=b2.hidden=true;if(ub)ub.hidden=true;return}
+  const d=daily,sig=JSON.stringify([d,coins,myId,isAdmin],(k,v)=>k==="seconds_left"?undefined:v);
+  if(sig===dailySig&&!b1.hidden)return;dailySig=sig;
+  const c=CHM[d.game],s=d.streak,tom=CHM[d.tomorrow],yc=d.champions[0],yest=yc&&CHM[yc.c];
+  const inWeek=s.n?((s.n-1)%7)+1:0;
+  b1.hidden=b2.hidden=false;
+  b1.innerHTML=`<article class="dcard dgame" style="--h:${pHue(c.id)}">
+      <div class="dgame-top"><span class="picon" aria-hidden="true">${icon(c)}</span><div><span class="pbadge new">Défi du jour</span><h2>${esc(c.name)}</h2><p class="msg" id="dLeft">${dailyLeft()}</p></div></div>
+      ${d.board.length?`<ol class="dlist">${d.board.map(r=>dRow(r,esc(c.fmt(r.v)))).join("")}</ol>`:`<p class="msg">Personne n'a encore joué aujourd'hui : prends la première place !</p>`}
+      <div class="row" style="justify-content:flex-start"><button class="btn solid big" type="button" data-play="${esc(c.id)}">${PLAY} Relever le défi</button></div>
+      <p class="msg">+3 pièces en y jouant, +20 pour le champion du jour.</p>
+      ${yest?`<p class="dchamp"><span>Champion d'hier :</span> 🏆 ${plink(yc)} <span class="msg">${esc(yest.name)} · ${esc(yest.fmt(yc.v))}</span></p>`:""}
+      ${tom?`<p class="msg"><span>Demain :</span> <b>${esc(tom.name)}</b></p>`:""}
+    </article>
+    <article class="dcard dstreak"><div class="dhead"><span class="dflame ${s.today?"on":""}" aria-hidden="true">🔥</span><div><b class="dbig num">${s.n}</b> <span>${s.n>1?"jours d'affilée":"jour d'affilée"}</span></div></div>
+      <div class="ddots" aria-hidden="true">${[1,2,3,4,5,6,7].map(i=>`<span class="${i<=inWeek?"on":""}">${i===7?"🎁":"+"+Math.min(7,s.n>=7?7:i)}</span>`).join("")}</div>
+      <p class="msg ${s.today?"good":""}">${s.today?"C'est bon pour aujourd'hui ! Reviens demain pour continuer.":s.n?"Enregistre un score aujourd'hui pour garder ta série.":"Enregistre un score aujourd'hui pour démarrer une série."}</p>
+      <p class="msg"><span>Jokers :</span> <b class="num">${s.jokers}</b> · <span>Meilleure série :</span> <b class="num">${s.best}</b></p>
+      <p class="msg">Un joker sauve ta série si tu rates un jour. Tu en gagnes un tous les 7 jours.</p></article>
+    <article class="dcard dmis"><h3>Missions du jour</h3><ul>${d.missions.map(m=>{const goal=m.code==="score"?1:m.target,ok=m.done>=goal;
+        return `<li class="${m.claimed?"got":ok?"ok":""}"><div><span>${esc(missionLabel(m))}</span><span class="dbar"><i style="width:${Math.min(100,m.done/goal*100)}%"></i></span></div>
+          ${m.claimed?`<span class="dok" aria-label="Mission réussie">✓</span>`:ok?`<button type="button" class="btn sm gold" data-claim="${m.slot}">Récupérer +${m.reward}</button>`:`<span class="drew num"><span class="coin-ic" aria-hidden="true"></span>${m.reward}</span>`}</li>`}).join("")}</ul>
+      <p class="msg">Réussis les 3 missions pour gagner 1 essai bonus.</p>
+      ${d.bonus?`<p class="msg good"><span>Essais bonus :</span> <b class="num">${d.bonus}</b></p>`:""}</article>`;
+  const u=d.ultimate,l=d.league,top=u[0],me=u.find(x=>x.uid===myId),g=d.garage,iv=d.invite;
+  b2.innerHTML=`<article class="dcard dult"><h3><span aria-hidden="true">👑</span> <span>Record ultime</span></h3><p class="msg">Le joueur qui détient le plus de records du site.</p>
+      ${top?`<div class="dultop"><b>${plink(top)}</b><span class="num">${top.n>1?top.n+" records":"1 record"}</span></div>
+      <ol class="dlist">${u.slice(1,4).map(r=>dRow(r,r.n)).join("")}${me&&me.rank>4?dRow(me,me.n):""}</ol>`:`<p class="msg">Personne pour l'instant.</p>`}
+      <p class="msg">${!me?"Bats un record du site pour entrer dans la course.":me.rank===1?"La couronne est à toi. Défends-la !":`Il te manque ${Math.max(1,top.n-me.n+1)} record(s) pour prendre la couronne.`}</p>
+      <a class="fullrank" href="#records">Voir tous les records →</a></article>
+    <article class="dcard dleague t${l.tier}"><h3><span aria-hidden="true">${TIERS[l.tier][1]}</span> <span>Ligue de la semaine</span></h3><p><span>Ta ligue :</span> <b>${TIERS[l.tier][0]}</b> · <b class="num">${l.points}</b> <span>points</span></p>
+      ${l.board.length?`<ol class="dlist">${l.board.map((r,i)=>dRow(Object.assign({rank:i+1},r),r.points)).join("")}${l.rank>5?dRow({uid:myId,pseudo:myProfile&&myProfile.pseudo||"Toi",rank:l.rank},l.points):""}</ol>`:`<p class="msg">Aucun point cette semaine pour l'instant.</p>`}
+      <p class="msg">Chaque pièce gagnée vaut 1 point. Les meilleurs montent de ligue dimanche à minuit.</p><p class="msg">${d.week_days_left>1?`Encore ${d.week_days_left} jours`:"Dernier jour !"}</p></article>
+    <article class="dcard dgar"><h3><span aria-hidden="true">🏍️</span> <span>Ton garage</span></h3><canvas class="gprev" width="440" height="200" data-gp="both" aria-hidden="true"></canvas>
+      <p class="msg">Dépense tes pièces en motos, voitures, casques et traînées. C'est juste pour le style : tout le monde garde les mêmes chances.</p>
+      <a class="btn solid" href="#garage">Ouvrir le garage</a></article>
+    <article class="dcard dinv"><h3><span aria-hidden="true">👥</span> <span>Invite tes amis</span></h3><p class="dbigline">+5 essais bonus par ami</p>
+      <p class="msg">Ton ami ouvre ton lien et enregistre 3 scores : tu gagnes 5 essais en plus. Lui en reçoit 2 dès son arrivée.</p>
+      <div class="row" style="justify-content:flex-start"><button type="button" class="btn solid gold" data-invite="1">Inviter un ami</button></div><code class="dlink">${esc(inviteUrl())}</code>
+      <p class="msg"><span>Amis invités :</span> <b class="num">${iv.friends}</b> · <span>Récompenses reçues :</span> <b class="num">${iv.done}</b></p><p class="msg">5 amis récompensés par jour au maximum.</p></article>`;
+  if(ub){ub.hidden=!top;ub.innerHTML=top?`<h2><span aria-hidden="true">👑</span> <span>Record ultime</span></h2><p class="msg">Le joueur qui détient le plus de records du site. En cas d'égalité, c'est le premier à avoir atteint ce nombre.</p>
+    <ol class="dlist big">${u.map(r=>dRow(r,r.n>1?r.n+" records":"1 record",r.rank===1?"first":"")).join("")}</ol>`:""}
+  paintGarage(b2);
+}
+const inviteUrl=()=>siteUrl()+"#i-"+(daily?daily.invite.code:"");
+async function shareInvite(){
+  if(!daily)return;const url=inviteUrl(),text=T("Viens battre mes records sur WorldUltimateRecords ! Tu reçois 2 essais bonus :");track("invite");
+  if(navigator.share&&matchMedia("(pointer:coarse)").matches){try{await navigator.share({title:"WorldUltimateRecords",text,url});return}catch(e){if(e&&e.name==="AbortError")return}}
+  try{await navigator.clipboard.writeText(text+" "+url);toast("Lien d'invitation copié : envoie-le à ton ami !")}catch(e){toast(url)}
+}
+async function useInvite(){
+  const code=lsGet("wur_invite","");if(!code||!live)return;
+  const {data,error}=await sb.rpc("use_invite",{p_code:code});if(error){console.warn(error.message);return}
+  try{localStorage.removeItem("wur_invite")}catch(e){}
+  if(data&&data.ok){toast("Bienvenue ! Ton ami t'offre 2 essais bonus.");loadDaily(true)}
+}
+/* après chaque score enregistré : fantôme et nouvelle de la série */
+async function dailyAfterSave(o,streakBefore){
+  const r=lastRun;
+  if(daily&&daily.streak.n>streakBefore&&daily.streak.n>1)setTimeout(()=>toast(`🔥 Série de ${daily.streak.n} jours !`),3800);
+  if(!r||r.sent||r.c!==o.c||Math.abs(r.v-o.v)>.01)return;r.sent=true;
+  try{await sb.rpc("save_ghost",{p_challenge:r.c,p_value:o.v,p_seed:r.seed,p_data:r.data});
+    if(r.gh&&!r.gh.me&&o.v>r.gh.value)await sb.rpc("beat_ghost",{p_challenge:r.c,p_owner:r.gh.uid})}catch(e){console.warn("fantôme :",e.message||e)}
+}
+document.addEventListener("click",async e=>{
+  const iv=e.target.closest("[data-invite]");if(iv){shareInvite();return}
+  const cl=e.target.closest("[data-claim]");if(cl){cl.disabled=true;const {data,error}=await sb.rpc("claim_mission",{p_slot:+cl.dataset.claim});
+    if(error||!data||!data.ok){toast("Mission pas encore réussie.");loadDaily(true);return}
+    coins+=data.reward;renderCoins();toast(data.extra?`+${data.reward} pièces, et 1 essai bonus pour tes 3 missions !`:`Mission réussie : +${data.reward} pièces`);if(ac())tone(1046,.15,null,"triangle",.1);loadDaily(true);return}
+  const gb=e.target.closest("[data-gbuy]");if(gb){gb.disabled=true;const {data,error}=await sb.rpc("buy_item",{p_item:gb.dataset.gbuy});
+    if(error||!data||!data.ok){toast(data&&data.reason==="coins"?"Pas assez de pièces.":"Achat impossible pour le moment.");gb.disabled=false;return}
+    coins=data.coins;renderCoins();if(ac())tone(1318,.15,null,"triangle",.1);toast("Nouvel objet débloqué et équipé !");await loadDaily(true);renderGarage();return}
+  const ge=e.target.closest("[data-gequip]");if(ge){const [slot,id]=ge.dataset.gequip.split("|");ge.disabled=true;const {data,error}=await sb.rpc("equip_item",{p_slot:slot,p_item:id||null});
+    if(error||!data||!data.ok){toast("Changement impossible pour le moment.");ge.disabled=false;return}daily.garage[slot]=id||null;renderGarage();renderDaily()}
+});
+
+/* ---------- garage ---------- */
+function paintGarage(root){root.querySelectorAll("canvas[data-gp]").forEach(cv=>{
+  const g=cv.getContext("2d"),k=cv.dataset.gp,W=cv.width,H=cv.height,sk=cv.dataset.sk?JSON.parse(cv.dataset.sk):mySkin();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);
+  const moto=(x,y,z)=>{g.save();g.translate(x,y);g.scale(z,z);drawBike(g,{HR:12,lean:.4,t:1,spin:.4,vel:200,skin:sk});g.restore()},car=(x,y,z,a)=>{g.save();g.translate(x,y);g.rotate(a||0);g.scale(z,z);drawRacer(g,{steer:.3,skin:sk});g.restore()};
+  const trail=(x,y,w)=>{for(let i=0;i<26;i++){const c=trailCol(sk.trainee,i*.05);if(!c)return;g.globalAlpha=1-i/28;g.fillStyle=c;g.beginPath();g.arc(x-i*w/26,y+Math.sin(i*1.7)*7,5-i*.13,0,7);g.fill()}g.globalAlpha=1};
+  if(k==="both"){trail(54,150,54);moto(72,160,2.3);trail(300,110,60);car(355,110,2.5)}else if(k==="moto")moto(62,122,1.95);else if(k==="voiture")car(110,75,2.7);else if(k==="casque"){g.save();g.beginPath();g.rect(0,0,W,H);g.clip();moto(-12,312,5);g.restore()}else if(k==="trainee"){trail(190,75,160)}})}
+function renderGarage(){
+  const box=$("garageBox");if(!box)return;
+  if(!daily){box.innerHTML=`<p class="eyebrow">Boutique</p><h1>Ton garage</h1><div class="empty">${live?"Chargement du garage…":"Le garage est disponible quand le site est en ligne."}</div>`;if(live)loadDaily().then(()=>{if(daily&&currentTab==="garage")renderGarage()});return}
+  const g=daily.garage,own=new Set(g.owned);
+  const item=(slot,id,name,price)=>{const on=(g[slot]||"")===id,has=!id||own.has(id),sk=Object.assign({},g,{[slot]:id||null});delete sk.shop;delete sk.owned;
+    return `<article class="gitem ${on?"on":""}"><canvas width="220" height="150" data-gp="${slot}" data-sk="${esc(JSON.stringify(sk))}" aria-hidden="true"></canvas><b>${esc(name)}</b>
+      ${on?`<span class="msg good">Équipé</span>`:has?`<button type="button" class="btn sm" data-gequip="${slot}|${id}">Équiper</button>`:coins>=price?`<button type="button" class="btn sm gold" data-gbuy="${id}"><span>Acheter</span> · <span class="num">${price}</span> <span class="coin-ic" aria-hidden="true"></span></button>`
+        :`<span class="msg"><b class="num">${price}</b> <span class="coin-ic" aria-hidden="true"></span> · <span>Il te manque ${price-coins} pièces</span></span>`}</article>`};
+  box.innerHTML=`<p class="eyebrow">Boutique</p><h1>Ton garage</h1><p class="lede">Achète des objets avec tes pièces. Ils se voient dans Moto cascade et Drift néon, et sur ton fantôme quand tes amis courent contre toi.</p>
+    <div class="gtop"><canvas class="gprev" width="440" height="200" data-gp="both" aria-hidden="true"></canvas><div><p class="coinline big"><span class="coin-ic" aria-hidden="true"></span><span>Mes pièces :</span> <b class="num">${coins}</b></p>
+      <div class="row"><button class="btn" type="button" data-play="n-moto">Essayer la moto</button><button class="btn" type="button" data-play="n-drift">Essayer la voiture</button></div></div></div>
+    ${SHOP_SLOTS.map(([slot,title,base])=>`<h2 class="section-gap">${title}</h2><div class="ggrid">${item(slot,"",base,0)}${g.shop.filter(x=>x.slot===slot).map(x=>item(slot,x.id,(SHOP[x.id]||[x.id])[0],x.price)).join("")}</div>`).join("")}`;
+  paintGarage(box);
+}
+/* traînée colorée derrière la moto ou la voiture */
+function trailCol(id,t){return id==="t-etoiles"?(Math.floor(t*40)%3?"#ffc94a":"#fff6cf"):id==="t-rose"?(Math.floor(t*30)%2?"#ff4fd8":"#ffb3ec"):id==="t-arc"?`hsl(${Math.round(t*420)%360} 100% 65%)`:null}
+function addTrail(parts,id,x,y,vx,vy,t){const c=trailCol(id,t);if(c)parts.add(x+(Math.random()-.5)*5,y+(Math.random()-.5)*7,vx*.12+(Math.random()-.5)*20,vy*.12+(Math.random()-.5)*20,.95,c,4)}
+
+/* ---------- fantômes : même terrain, même départ, trace de la meilleure partie ---------- */
+function seeded(a){a=a>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}}
+const newSeed=()=>1+Math.floor(Math.random()*4294967290);
+const ghostFor=c=>ghostSel&&ghostSel.c===c.id?ghostSel:null;
+function ghostRec(){let acc=.1,n=0,last=[0,0,0,0];const out=[];return {tick(dt,x,y,a,s){acc+=dt;while(acc>=.1){acc-=.1;if(n>=1800)return;n++;const v=[Math.round(x),Math.round(y),Math.round(a*100),Math.round(s)];for(let i=0;i<4;i++)out.push(v[i]-last[i]);last=v}},get data(){return out.join(",")}}}
+function ghostTrack(txt){const n=String(txt).split(",").map(Number),p=[],l=[0,0,0,0];for(let i=0;i+3<n.length;i+=4){for(let k=0;k<4;k++)l[k]+=n[i+k]||0;p.push(l.slice())}
+  return t=>{if(!p.length)return null;const f=t/.1,i=Math.min(p.length-1,Math.floor(f)),j=Math.min(p.length-1,i+1),k=Math.min(1,f-i),a=p[i],b=p[j];let da=(b[2]-a[2])/100;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+    return {x:a[0]+(b[0]-a[0])*k,y:a[1]+(b[1]-a[1])*k,a:a[2]/100+da*k,s:a[3],end:i>=p.length-1}}}
+let ghostCv=null;
+// dessine le fantôme à part, puis le pose en transparence
+function drawGhost(g,x,y,a,name,fn){const S=200,cv=ghostCv||(ghostCv=document.createElement("canvas"));if(cv.width!==S*2)cv.width=cv.height=S*2;const q=cv.getContext("2d");q.setTransform(1,0,0,1,0,0);q.clearRect(0,0,S*2,S*2);q.setTransform(2,0,0,2,S,S);q.rotate(a);fn(q);
+  g.save();g.globalAlpha=.5;g.drawImage(cv,x-S/2,y-S/2,S,S);g.globalAlpha=.9;if(name)hudText(g,"👻 "+name,x,y-62,"700 12px Chakra Petch, sans-serif","#d9f4ff","center");g.restore()}
+function ghostName(gh){return gh.me?TT("Toi"):gh.pseudo}
+function ghostExtra(c,v){const gh=ghostFor(c);if(!gh)return "";return `<span class="ghres ${v>gh.value?"good":""}">👻 <span>${v>gh.value?"Fantôme battu !":"Le fantôme gagne cette fois."}</span> <b class="notr">${esc(gh.pseudo)}</b> · ${esc(c.fmt(gh.value))}</span>`}
+function ghostPicker(c){
+  if(c.id!=="n-moto"&&c.id!=="n-drift"||!live||!daily)return;const row=stage.querySelector(".gintro .row");if(!row)return;
+  const box=document.createElement("div");box.className="ghbox";row.after(box);
+  const closed=()=>{const s=ghostFor(c);box.innerHTML=s?`<p class="ghsel"><span>👻</span> <span>Tu cours contre</span> <b class="notr">${esc(s.pseudo)}</b> · <b class="num">${esc(c.fmt(s.value))}</b> <button type="button" class="btn sm ghost" data-g="off">Retirer</button></p>`:`<button type="button" class="btn" data-g="open"><span aria-hidden="true">👻</span> <span>Courir contre un fantôme</span></button>`};
+  const pick=async p=>{const {data,error}=await sb.rpc("get_ghost",{p_challenge:c.id,p_pseudo:p});if(!box.isConnected)return;
+    if(error||!data){const m=box.querySelector(".msg.st");if(m){m.textContent="Pas de fantôme pour ce joueur sur ce jeu.";m.className="msg st bad"}return}
+    ghostSel={c:c.id,uid:data.uid,pseudo:data.pseudo,value:+data.value,seed:+data.seed,skin:data.skin||{},pose:ghostTrack(data.data),me:data.uid===myId};closed()};
+  const open=async()=>{box.innerHTML=`<p class="msg st">Recherche des fantômes…</p>`;const {data}=await sb.rpc("list_ghosts",{p_challenge:c.id});if(!box.isConnected)return;const l=data||[];
+    box.innerHTML=`<p class="msg st">${l.length?"Choisis un fantôme : tu joues en même temps que sa meilleure partie.":"Aucun fantôme pour l'instant : bats ton record pour créer le tien."}</p>
+      <div class="ghlist">${l.map(x=>`<button type="button" class="chip" data-gp2="${esc(x.pseudo)}">${x.me?"⭐ ":x.friend?"👥 ":""}<b class="notr">${esc(x.pseudo)}</b> <span class="num">${esc(c.fmt(+x.value))}</span></button>`).join("")}</div>
+      <form class="row"><input class="field" maxlength="24" placeholder="Pseudo de ton ami" aria-label="Pseudo de ton ami" autocomplete="off"><button class="btn sm" type="submit">Chercher</button><button class="btn sm ghost" type="button" data-g="close">Fermer</button></form>`;
+    box.querySelector("form").onsubmit=e=>{e.preventDefault();const v=e.target.querySelector("input").value.trim();if(v)pick(v)}};
+  box.onclick=e=>{e.stopPropagation();const p=e.target.closest("[data-gp2]");if(p){pick(p.dataset.gp2);return}const b=e.target.closest("[data-g]");if(!b)return;if(b.dataset.g==="open")open();else{if(b.dataset.g==="off")ghostSel=null;closed()}};
+  closed();
 }
 
 /* ================= lot 3 : Lignes néon, Vide-main (cartes), Déminage néon ================= */
